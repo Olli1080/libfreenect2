@@ -329,6 +329,18 @@ void test_clean_up()
 	CHECK(first->wire.log.empty()); // not closed twice
 }
 
+void test_no_pipeline()
+{
+	Bus bus;
+	auto kinect = bus.plug(1, "A");
+	auto context = make_context(bus);
+
+	CHECK(context->openDevice(0, std::unique_ptr<const PacketPipeline>()) == nullptr);
+	CHECK(context->openDevice("A", std::unique_ptr<const PacketPipeline>()) == nullptr);
+	CHECK(bus.resets == 0);
+	CHECK(kinect->wire.log.empty()); // the device was left alone
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -350,6 +362,7 @@ int main(int argc, char** argv)
 		{"no reset variable", test_no_reset_variable},
 		{"setup fails", test_setup_fails},
 		{"clean up", test_clean_up},
+		{"no pipeline", test_no_pipeline},
 	};
 
 	for (const auto& test : tests)

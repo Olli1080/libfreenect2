@@ -8,6 +8,7 @@
 
 #include <libfreenect2/libfreenect2.hpp>
 #include <libfreenect2/packet_pipeline.h>
+#include <libfreenect2/pipeline_factory.h>
 #include <libfreenect2/frame_listener.hpp>
 
 #include <chrono>
@@ -246,6 +247,17 @@ void test_cpu_decoding_without_calibration()
 	CHECK(listener.wait_for(0).empty());
 }
 
+void test_pipeline_ownership()
+{
+	Freenect2Replay context;
+	// handed over as unique_ptr, no release() needed
+	CHECK(context.openDevice({}, std::make_unique<DumpPacketPipeline>()) != nullptr);
+	CHECK(context.openDevice({}, createPacketPipeline("cpu")) != nullptr);
+	// an unknown name gives no pipeline: no device, and no crash
+	CHECK(context.openDevice({}, createPacketPipeline("no such backend")) == nullptr);
+	CHECK(context.openDevice({}, static_cast<const PacketPipeline*>(nullptr)) == nullptr);
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -264,6 +276,7 @@ int main(int argc, char** argv)
 		{"all_frames_are_delivered", test_all_frames_are_delivered},
 		{"binary_content", test_binary_content},
 		{"cpu_decoding_without_calibration", test_cpu_decoding_without_calibration},
+		{"pipeline_ownership", test_pipeline_ownership},
 	};
 
 	for (const auto& test : tests)

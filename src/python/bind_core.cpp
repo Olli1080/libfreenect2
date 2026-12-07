@@ -45,7 +45,7 @@ Freenect2Device *openDeviceIdx(Freenect2 &self, int idx)
 Freenect2Device *openDeviceIdxPipeline(Freenect2 &self, int idx, std::unique_ptr<PacketPipeline> pipeline)
 {
   py::gil_scoped_release release;
-  return self.openDevice(idx, pipeline.release());
+  return self.openDevice(idx, std::move(pipeline));
 }
 
 Freenect2Device *openDeviceSerial(Freenect2 &self, const std::string &serial)
@@ -57,7 +57,7 @@ Freenect2Device *openDeviceSerial(Freenect2 &self, const std::string &serial)
 Freenect2Device *openDeviceSerialPipeline(Freenect2 &self, const std::string &serial, std::unique_ptr<PacketPipeline> pipeline)
 {
   py::gil_scoped_release release;
-  return self.openDevice(serial, pipeline.release());
+  return self.openDevice(serial, std::move(pipeline));
 }
 
 Freenect2Device *openDefaultDeviceNoPipeline(Freenect2 &self)
@@ -81,7 +81,7 @@ Freenect2Device *openReplayDevice(Freenect2Replay &self, const std::vector<std::
 Freenect2Device *openReplayDevicePipeline(Freenect2Replay &self, const std::vector<std::string> &filenames, std::unique_ptr<PacketPipeline> pipeline)
 {
   py::gil_scoped_release release;
-  return self.openDevice(filenames, pipeline.release());
+  return self.openDevice(filenames, std::move(pipeline));
 }
 
 bool deviceStart(Freenect2Device &self)
@@ -196,6 +196,9 @@ void bindCore(py::module_ &m)
     .def("set_color_semi_auto_exposure", &Freenect2Device::setColorSemiAutoExposure, py::arg("pseudo_exposure_time_ms"))
     .def("set_color_manual_exposure", &Freenect2Device::setColorManualExposure,
          py::arg("integration_time_ms"), py::arg("analog_gain"))
+    // int first: it picks float or integer by the setting. Only values beyond its range reach uint32.
+    .def("set_color_setting", py::overload_cast<ColorSettingCommandType, int>(&Freenect2Device::setColorSetting),
+         py::arg("cmd"), py::arg("value"))
     .def("set_color_setting", py::overload_cast<ColorSettingCommandType, uint32_t>(&Freenect2Device::setColorSetting),
          py::arg("cmd"), py::arg("value"))
     .def("set_color_setting", py::overload_cast<ColorSettingCommandType, float>(&Freenect2Device::setColorSetting),

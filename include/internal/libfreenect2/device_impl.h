@@ -114,6 +114,7 @@ public:
   bool setColorAutoExposure(float exposure_compensation = 0) override;
   bool setColorSemiAutoExposure(float pseudo_exposure_time_ms) override;
   bool setColorManualExposure(float integration_time_ms, float analog_gain) override;
+  using Freenect2Device::setColorSetting; // keep the overloads for plain numbers visible
   bool setColorSetting(ColorSettingCommandType cmd, uint32_t value) override;
   bool setColorSetting(ColorSettingCommandType cmd, float value) override;
   std::optional<uint32_t> tryGetColorSetting(ColorSettingCommandType cmd) override;

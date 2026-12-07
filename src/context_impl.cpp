@@ -168,6 +168,12 @@ Freenect2Device *Freenect2Impl::openDevice(const std::string &serial, std::uniqu
 
 Freenect2Device *Freenect2Impl::openDevice(int idx, std::unique_ptr<const PacketPipeline> pipeline, bool attempting_reset)
 {
+  if (!pipeline)
+  {
+    LOG_ERROR("no packet pipeline given, is the one asked for built in?");
+    return nullptr;
+  }
+
   int num_devices = getNumDevices();
 
   if (idx < 0 || idx >= num_devices)

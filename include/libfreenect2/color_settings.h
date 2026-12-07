@@ -113,6 +113,32 @@ enum ColorSettingCommandType
   COLOR_SETTING_GET_FRAME_RATE = 83,
 };
 
+/** Whether a setting takes a floating point value. Determined on a Kinect v2 from what it reports for the settings
+ * that can be read, from what the others do, and from what the library itself sends.
+ *
+ * Of the rest, COLOR_SETTING_SET_FLICKER_FREE_FREQUENCY takes an integer (50 or 60, in Hz) and
+ * COLOR_SETTING_SET_MAX_ANALOG_GAIN_CAP an integer code (0x10 is 2x, 0x20 is 4x). The type of the exposure metering
+ * zone weights is not known. */
+inline bool colorSettingTakesFloat(ColorSettingCommandType cmd)
+{
+  switch (cmd)
+  {
+  case COLOR_SETTING_SET_INTEGRATION_TIME:
+  case COLOR_SETTING_SET_RED_CHANNEL_GAIN:
+  case COLOR_SETTING_SET_GREEN_CHANNEL_GAIN:
+  case COLOR_SETTING_SET_BLUE_CHANNEL_GAIN:
+  case COLOR_SETTING_SET_EXPOSURE_TIME_MS:
+  case COLOR_SETTING_SET_DIGITAL_GAIN:
+  case COLOR_SETTING_SET_ANALOG_GAIN:
+  case COLOR_SETTING_SET_EXPOSURE_COMPENSATION:
+  case COLOR_SETTING_SET_MAX_DIGITAL_GAIN_CAP:
+  case COLOR_SETTING_SET_FRAME_RATE:
+    return true;
+  default:
+    return false;
+  }
+}
+
 } /* namespace libfreenect2 */
 
 #endif /* COLOR_SETTINGS_H_ */

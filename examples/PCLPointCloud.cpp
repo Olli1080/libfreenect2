@@ -79,10 +79,10 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
-	libfreenect2::PacketPipeline* pipeline = nullptr;
+	std::unique_ptr<libfreenect2::PacketPipeline> pipeline;
 	if (const auto arg = program.get<std::string>("pipeline"); !arg.empty())
 	{
-		pipeline = libfreenect2::createPacketPipeline(arg).release();
+		pipeline = libfreenect2::createPacketPipeline(arg);
 		if (!pipeline)
 		{
 			std::cerr << "Unknown/unavailable pipeline '" << arg
@@ -101,7 +101,7 @@ int main(int argc, char** argv)
 
 	std::string serial = freenect2.getDefaultDeviceSerialNumber();
 	libfreenect2::Freenect2Device* device = pipeline
-		? freenect2.openDevice(serial, pipeline)
+		? freenect2.openDevice(serial, std::move(pipeline))
 		: freenect2.openDevice(serial);
 	if (!device)
 	{

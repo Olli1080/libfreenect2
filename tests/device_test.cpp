@@ -320,11 +320,45 @@ void test_setting_errors()
 	CHECK(!device->tryGetColorSetting(COLOR_SETTING_GET_ANALOG_GAIN));
 
 	wire.short_responses = false;
+	wire.color_status = 0xefa; // as a Kinect answers a value it does not take
+	CHECK(!device->setColorSetting(COLOR_SETTING_SET_FLICKER_FREE_FREQUENCY, 50.0f));
+	CHECK(!device->setColorManualExposure(10.0f, 2.0f));
+	CHECK(!device->tryGetColorSetting(COLOR_SETTING_GET_ANALOG_GAIN));
+	CHECK(device->setLedStatus(LedSettings{})); // has no status to look at
+
+	wire.color_status = 0;
 	CHECK(device->close());
 	CHECK(!device->setColorSetting(COLOR_SETTING_SET_ACS, 0u));
 	CHECK(!device->setColorAutoExposure(0.0f));
 	CHECK(!device->setLedStatus(LedSettings{}));
 	CHECK(!device->tryGetColorSetting(COLOR_SETTING_GET_ANALOG_GAIN));
+}
+
+void test_plain_numbers()
+{
+	Wire wire;
+	auto impl = make_device(wire);
+	CHECK(impl->open());
+	wire.take();
+	Freenect2Device& device = *impl; // as applications see it
+
+	CHECK(device.setColorSetting(COLOR_SETTING_SET_ACS, 0));          // integer setting
+	CHECK(device.setColorSetting(COLOR_SETTING_SET_ANALOG_GAIN, 2));  // takes a float
+	CHECK(device.setColorSetting(COLOR_SETTING_SET_ANALOG_GAIN, 1.5));
+	CHECK(device.setColorSetting(COLOR_SETTING_SET_EXPOSURE_MODE, 4u));
+	CHECK(device.setColorSetting(COLOR_SETTING_SET_DIGITAL_GAIN, 1.0f));
+	CHECK(impl->setColorSetting(COLOR_SETTING_SET_ACS, 1)); // also through the implementation
+	CHECK(device.setColorSetting(COLOR_SETTING_SET_MAX_DIGITAL_GAIN_CAP, 4));   // takes a float
+	CHECK(device.setColorSetting(COLOR_SETTING_SET_MAX_ANALOG_GAIN_CAP, 0x20)); // an integer code
+	check_log(wire.take(), {name_of(ColorSettingCommand(COLOR_SETTING_SET_ACS, 0u)),
+	                        name_of(ColorSettingCommand(COLOR_SETTING_SET_ANALOG_GAIN, 2.0f)),
+	                        name_of(ColorSettingCommand(COLOR_SETTING_SET_ANALOG_GAIN, 1.5f)),
+	                        name_of(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 4u)),
+	                        name_of(ColorSettingCommand(COLOR_SETTING_SET_DIGITAL_GAIN, 1.0f)),
+	                        name_of(ColorSettingCommand(COLOR_SETTING_SET_ACS, 1u)),
+	                        name_of(ColorSettingCommand(COLOR_SETTING_SET_MAX_DIGITAL_GAIN_CAP, 4.0f)),
+	                        name_of(ColorSettingCommand(COLOR_SETTING_SET_MAX_ANALOG_GAIN_CAP, 0x20u))},
+	          "plain numbers");
 }
 
 } // namespace
@@ -348,6 +382,7 @@ int main()
 		{"replacement backend gets calibration", test_replacement_backend_gets_calibration},
 		{"color settings", test_color_settings},
 		{"setting errors", test_setting_errors},
+		{"plain numbers", test_plain_numbers},
 		{"settings after close", test_settings_after_close},
 	};
 

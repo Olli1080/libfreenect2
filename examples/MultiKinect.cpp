@@ -124,14 +124,14 @@ void sigint_handler(int)
 /// Build a fresh pipeline for one device. `name` empty -> nullptr (let
 /// libfreenect2 pick its compile-time default). Names are the shared
 /// libfreenect2 pipeline tokens (cpu, gl, cl, clkde, cuda, cudakde, vk).
-libfreenect2::PacketPipeline *makePipeline(const std::string &name, int gpuId)
+std::unique_ptr<libfreenect2::PacketPipeline> makePipeline(const std::string &name, int gpuId)
 {
   if (name.empty())
     return nullptr;
   auto pipeline = libfreenect2::createPacketPipeline(name, gpuId);
   if (!pipeline)
     std::cerr << "pipeline '" << name << "' not available in this build; using default" << std::endl;
-  return pipeline.release();
+  return pipeline;
 }
 
 /// One open Kinect plus its capture thread.
@@ -344,9 +344,9 @@ int main(int argc, char *argv[])
 
   for (const auto &serial : serials)
   {
-    libfreenect2::PacketPipeline *pipeline = makePipeline(pipeline_name, gpuId);
+    std::unique_ptr<libfreenect2::PacketPipeline> pipeline = makePipeline(pipeline_name, gpuId);
     libfreenect2::Freenect2Device *dev =
-        pipeline ? freenect2.openDevice(serial, pipeline) : freenect2.openDevice(serial);
+        pipeline ? freenect2.openDevice(serial, std::move(pipeline)) : freenect2.openDevice(serial);
     if (dev == nullptr)
     {
       std::cerr << "  [" << serial << "] failed to open -- skipping" << std::endl;

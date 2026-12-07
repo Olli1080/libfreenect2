@@ -81,6 +81,7 @@ public:
   bool setColorAutoExposure(float exposure_compensation) override { return false; }
   bool setColorSemiAutoExposure(float pseudo_exposure_time_ms) override { return false; }
   bool setColorManualExposure(float integration_time_ms, float analog_gain) override { return false; }
+  using Freenect2Device::setColorSetting;
   bool setColorSetting(ColorSettingCommandType cmd, uint32_t value) override { return false; }
   bool setColorSetting(ColorSettingCommandType cmd, float value) override { return false; }
   std::optional<uint32_t> tryGetColorSetting(ColorSettingCommandType) override { return std::nullopt; }
@@ -239,6 +240,21 @@ Freenect2Device *Freenect2::openDevice(const std::string &serial)
 Freenect2Device *Freenect2::openDevice(const std::string &serial, const PacketPipeline *pipeline)
 {
   return impl_->openDevice(serial, std::unique_ptr<const PacketPipeline>(pipeline));
+}
+
+Freenect2Device *Freenect2::openDevice(int idx, std::unique_ptr<PacketPipeline> pipeline)
+{
+  return impl_->openDevice(idx, std::move(pipeline));
+}
+
+Freenect2Device *Freenect2::openDevice(const std::string &serial, std::unique_ptr<PacketPipeline> pipeline)
+{
+  return impl_->openDevice(serial, std::move(pipeline));
+}
+
+Freenect2Device *Freenect2::openDefaultDevice(std::unique_ptr<PacketPipeline> pipeline)
+{
+  return impl_->openDevice(0, std::move(pipeline));
 }
 
 Freenect2Device *Freenect2::openDefaultDevice()
@@ -591,8 +607,19 @@ Freenect2Device *Freenect2Replay::openDevice(const std::vector<std::string>& fra
   return impl_->openDevice(frame_filenames, std::unique_ptr<const PacketPipeline>(pipeline));
 }
 
+Freenect2Device *Freenect2Replay::openDevice(const std::vector<std::string>& frame_filenames, std::unique_ptr<PacketPipeline> pipeline)
+{
+  return impl_->openDevice(frame_filenames, std::move(pipeline));
+}
+
 Freenect2Device *Freenect2ReplayImpl::openDevice(const std::vector<std::string>& frame_filenames, std::unique_ptr<const PacketPipeline> pipeline)
 {
+  if (!pipeline)
+  {
+    LOG_ERROR("no packet pipeline given, is the one asked for built in?");
+    return nullptr;
+  }
+
   Freenect2ReplayDevice *device = new Freenect2ReplayDevice(this, frame_filenames, std::move(pipeline));
   addDevice(device);
 

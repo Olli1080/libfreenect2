@@ -232,14 +232,24 @@ public:
   virtual bool setColorManualExposure(float integration_time_ms, float analog_gain) = 0;
 
   /** Set an individual setting value of the RGB camera.
-   * @return false if the device is closed or the command could not be exchanged with it. Whether the camera accepted
-   *         the value is not checked: the status codes it answers with are not understood.
+   * Settings stay in the camera after close(), also across the USB reset of opening it again.
+   * @return false if the device is closed, the command could not be exchanged with it, or the camera rejected it. The
+   *         camera does not reject everything that makes no sense, such as a value of the wrong type.
    */
   virtual bool setColorSetting(ColorSettingCommandType cmd, uint32_t value) = 0;
   virtual bool setColorSetting(ColorSettingCommandType cmd, float value) = 0;
 
+  /** For plain numbers, as in `setColorSetting(cmd, 0)`: an integer is sent as float to the settings that take one,
+   * see colorSettingTakesFloat(), and as integer to the others. */
+  bool setColorSetting(ColorSettingCommandType cmd, int value)
+  {
+    return colorSettingTakesFloat(cmd) ? setColorSetting(cmd, static_cast<float>(value))
+                                       : setColorSetting(cmd, static_cast<uint32_t>(value));
+  }
+  bool setColorSetting(ColorSettingCommandType cmd, double value) { return setColorSetting(cmd, static_cast<float>(value)); }
+
   /** Read an individual setting value of the RGB camera.
-   * @return no value if the device is closed or does not answer.
+   * @return no value if the device is closed, does not answer, or rejects the command.
    */
   virtual std::optional<uint32_t> tryGetColorSetting(ColorSettingCommandType cmd) = 0;
   virtual std::optional<float> tryGetColorSettingFloat(ColorSettingCommandType cmd) = 0;
@@ -318,10 +328,13 @@ class Freenect2Impl;
  *
  * Then you can openDevice() and control the devices with returned Freenect2Device object.
  *
- * You may open devices with custom PacketPipeline.
+ * You may open devices with custom PacketPipeline, preferably handed over as std::unique_ptr, for example
+ * `openDevice(serial, createPacketPipeline("cpu"))`.
  * After passing a PacketPipeline object to libfreenect2 do not use or free the object,
  * libfreenect2 will take care. If openDevice() fails the PacketPipeline object will get
  * deleted. A new PacketPipeline object has to be created each time a device is opened.
+ * Without a pipeline (`nullptr`, as createPacketPipeline() returns for an unknown name)
+ * no device is opened.
  */
 class LIBFREENECT2_API Freenect2
 {
@@ -363,6 +376,7 @@ public:
    * @return New device object, or NULL on failure
    */
   [[nodiscard]] Freenect2Device *openDevice(int idx, const PacketPipeline *factory);
+  [[nodiscard]] Freenect2Device *openDevice(int idx, std::unique_ptr<PacketPipeline> pipeline);
 
   /** Open device by serial number with default pipeline.
    * @param serial Serial number
@@ -376,6 +390,7 @@ public:
    * @return New device object, or NULL on failure
    */
   [[nodiscard]] Freenect2Device *openDevice(const std::string &serial, const PacketPipeline *factory);
+  [[nodiscard]] Freenect2Device *openDevice(const std::string &serial, std::unique_ptr<PacketPipeline> pipeline);
 
   /** Open the first device with default pipeline.
    * @return New device object, or NULL on failure
@@ -387,6 +402,7 @@ public:
    * @return New device object, or NULL on failure
    */
   [[nodiscard]] Freenect2Device *openDefaultDevice(const PacketPipeline *factory);
+  [[nodiscard]] Freenect2Device *openDefaultDevice(std::unique_ptr<PacketPipeline> pipeline);
 private:
   std::unique_ptr<Freenect2Impl> impl_;
 
@@ -430,6 +446,7 @@ public:
    * @return New device object, or NULL on failure
    */
   [[nodiscard]] Freenect2Device *openDevice(const std::vector<std::string>& frame_filenames, const PacketPipeline *factory);
+  [[nodiscard]] Freenect2Device *openDevice(const std::vector<std::string>& frame_filenames, std::unique_ptr<PacketPipeline> pipeline);
 
 private:
   std::unique_ptr<Freenect2ReplayImpl> impl_;

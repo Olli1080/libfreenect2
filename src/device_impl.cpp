@@ -234,7 +234,21 @@ bool Freenect2DeviceImpl::sendSetting(const CommandBase &command, CommandChannel
     LOG_WARNING("the device is closed, ignoring a setting");
     return false;
   }
-  return transport_->commands().execute(command, result);
+  if (!transport_->commands().execute(command, result))
+    return false;
+
+  // The camera answers a color setting with two status words, both 0 if it took the command
+  if (command.maxResponseLength() == sizeof(ColorSettingResponse) && result.size() >= sizeof(ColorSettingResponse))
+  {
+    const ColorSettingResponse *reply = reinterpret_cast<const ColorSettingResponse *>(result.data());
+    const uint32_t list_status = reply->CommandListStatus, status = reply->Status; // packed, cannot be referenced
+    if (list_status != 0 || status != 0)
+    {
+      LOG_WARNING("the camera rejected a color setting, status {:#x}/{:#x}", list_status, status);
+      return false;
+    }
+  }
+  return true;
 }
 
 bool Freenect2DeviceImpl::setColorAutoExposure(float exposure_compensation)

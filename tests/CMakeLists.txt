@@ -74,7 +74,8 @@ foreach(case
     malformed_names_are_skipped
     all_frames_are_delivered
     binary_content
-    cpu_decoding_without_calibration)
+    cpu_decoding_without_calibration
+    pipeline_ownership)
   add_test(NAME replay_${case} COMMAND replay_test ${case})
   set_tests_properties(replay_${case} PROPERTIES TIMEOUT 20)
 endforeach()

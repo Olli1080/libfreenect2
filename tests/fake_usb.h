@@ -69,6 +69,7 @@ struct Wire
 	std::string failing;           ///< this operation reports an error
 	int iso_packet_size = 0x8400;
 	bool short_responses = false;
+	uint32_t color_status = 0; ///< what the camera answers to color settings, 0 is accepted
 
 	bool run(const std::string& operation)
 	{
@@ -134,7 +135,10 @@ public:
 		else if (name == sent<ReadRgbCameraParametersCommand>() && !result.empty())
 			std::memcpy(result.data() + 1, &device_color_f, sizeof(device_color_f)); // after the table id byte
 		else if (command.maxResponseLength() == sizeof(ColorSettingResponse) && !result.empty())
+		{
+			std::memcpy(result.data() + 8, &wire_.color_status, sizeof(wire_.color_status));
 			std::memcpy(result.data() + 12, &device_setting_value, sizeof(device_setting_value));
+		}
 
 		return wire_.run(name);
 	}

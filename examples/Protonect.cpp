@@ -153,7 +153,7 @@ int main(int argc, char *argv[])
 /// [context]
   libfreenect2::Freenect2 freenect2;
   libfreenect2::Freenect2Device *dev = nullptr;
-  libfreenect2::PacketPipeline *pipeline = nullptr;
+  std::unique_ptr<libfreenect2::PacketPipeline> pipeline;
 /// [context]
 
   const int deviceId = program.get<int>("-gpu");
@@ -216,14 +216,14 @@ int main(int argc, char *argv[])
 /// [pipeline]
     // Build a pipeline by name -- same tokens as LIBFREENECT2_PIPELINE.
     // -gpu=<id> is forwarded to the backends that use it (cl, cuda, vk).
-    pipeline = libfreenect2::createPacketPipeline(pipeline_name, deviceId).release();
+    pipeline = libfreenect2::createPacketPipeline(pipeline_name, deviceId);
 /// [pipeline]
   }
 
   if(pipeline)
   {
 /// [open]
-    dev = freenect2.openDevice(serial, pipeline);
+    dev = freenect2.openDevice(serial, std::move(pipeline));
 /// [open]
   }
   else
