@@ -1,5 +1,26 @@
 # tests/CMakeLists.txt — library tests that need no Kinect
 
-add_executable(pipeline_swap_test pipeline_swap_test.cpp)
-target_link_libraries(pipeline_swap_test PRIVATE freenect2)
+# Next to the library, so that Windows finds the DLLs
+function(freenect2_add_test_executable name)
+  add_executable(${name} ${name}.cpp)
+  target_link_libraries(${name} PRIVATE freenect2)
+  set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin)
+endfunction()
+
+freenect2_add_test_executable(pipeline_swap_test)
 add_test(NAME pipeline_swap_test COMMAND pipeline_swap_test)
+
+# One process per case: a broken replay device crashes or hangs rather than fails
+freenect2_add_test_executable(replay_test)
+foreach(case
+    stop_without_start
+    stop_twice
+    start_twice
+    documented_file_name
+    underscores_in_path_and_prefix
+    malformed_names_are_skipped
+    all_frames_are_delivered
+    binary_content)
+  add_test(NAME replay_${case} COMMAND replay_test ${case})
+  set_tests_properties(replay_${case} PROPERTIES TIMEOUT 20)
+endforeach()

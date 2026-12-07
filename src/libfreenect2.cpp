@@ -30,6 +30,8 @@
 #include <string_view>
 #include <vector>
 #include <algorithm>
+#include <atomic>
+#include <charconv>
 #include <libusb.h>
 #include <limits>
 #include <cmath>
@@ -379,7 +381,7 @@ private:
 
   std::vector<std::string> frame_filenames_;
   std::unique_ptr<std::thread> t_;
-  bool running_;
+  std::atomic<bool> running_; ///< stop() clears it while run() reads it
 
   Freenect2Device::IrCameraParams ir_camera_params_;
   Freenect2Device::ColorCameraParams rgb_camera_params_;
@@ -1583,6 +1585,12 @@ void Freenect2ReplayDevice::static_execute(void* arg)
 
 bool Freenect2ReplayDevice::start()
 {
+  if (t_)
+  {
+    LOG_WARNING("replay already started, call stop() first");
+    return false;
+  }
+
   running_ = true;
   t_ = std::make_unique<std::thread>(static_execute, this);
   LOG_INFO("replay started");
@@ -1598,6 +1606,12 @@ bool Freenect2ReplayDevice::startStreams(bool enable_rgb, bool enable_depth)
 
 bool Freenect2ReplayDevice::stop()
 {
+  if (!t_)
+  {
+    LOG_INFO("already stopped, doing nothing");
+    return false;
+  }
+
   running_ = false;
   t_->join();
   t_.reset();
@@ -1625,23 +1639,31 @@ bool parseFrameFilename(const std::string& frame_filename, size_t timestamp_sequ
     return false;
   }
   
-  size_t ix1 = frame_filename.find('_');
-  size_t ix2 = frame_filename.find('_', ix1 + 1);
-  size_t ix3 = frame_filename.find('.', ix2 + 1);
+  // <prefix>_<timestamp>_<sequence>.<suffix>, read from the end: the prefix and its path may contain '_' and '.'
+  const size_t dot = frame_filename.rfind('.');
+  const size_t sequence_separator = frame_filename.rfind('_', dot);
+  const size_t timestamp_separator = (sequence_separator == std::string::npos || sequence_separator == 0)
+      ? std::string::npos
+      : frame_filename.rfind('_', sequence_separator - 1);
 
-  std::string ts = frame_filename.substr(0, ix1);
-  std::string seq = frame_filename.substr(ix2 + 1, ix3);
+  // The whole field has to be a number that fits the packet's 32 bits
+  auto parse_field = [&frame_filename](size_t begin, size_t end, size_t &value)
+  {
+    const char *first = frame_filename.data() + begin;
+    const char *last = frame_filename.data() + end;
+    uint32_t number = 0;
+    const auto [stopped_at, error] = std::from_chars(first, last, number);
+    value = number;
+    return error == std::errc() && stopped_at == last;
+  };
 
-  LOG_DEBUG("ts: {}, seq: {}", ts, seq);
-
-  if(ts.empty() || seq.empty())
+  if(timestamp_separator == std::string::npos ||
+     !parse_field(timestamp_separator + 1, sequence_separator, timestamp_sequence[0]) ||
+     !parse_field(sequence_separator + 1, dot, timestamp_sequence[1]))
   {
     LOG_ERROR("could not extract timestamp or sequence");
     return false;
   }
-  
-  timestamp_sequence[0] = atoi(ts.c_str());
-  timestamp_sequence[1] = atoi(seq.c_str());
 
   LOG_DEBUG("ts: {}, seq: {}", timestamp_sequence[0], timestamp_sequence[1]);
 
@@ -1670,7 +1692,7 @@ void Freenect2ReplayDevice::run()
 
     if (hasSuffix(frame, ".depth"))
     {
-      std::ifstream fd(frame.c_str());
+      std::ifstream fd(frame, std::ios::binary);
       
       if(!fd)
       {
@@ -1703,6 +1725,9 @@ void Freenect2ReplayDevice::run()
         packet_.buffer_length = length;
 
         pipeline_->getDepthPacketProcessor()->process(packet_);
+        // process() is synchronous here, so the buffer is free again. It has to go back: the processor's pool
+        // holds two, and the pipeline's stream parser keeps the other one.
+        pipeline_->getDepthPacketProcessor()->releaseBuffer(packet_);
         pipeline_->getDepthPacketProcessor()->allocateBuffer(packet_, buffer_size_);
       }
       else
