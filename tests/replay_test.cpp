@@ -231,6 +231,21 @@ void test_binary_content()
 		CHECK(frames[0].data == data);
 }
 
+void test_cpu_decoding_without_calibration()
+{
+	// A replay device has no calibration unless the application provides it: no depth, but no crash either
+	TempDir dir("uncalibrated");
+	RecordingListener listener;
+	Freenect2Replay context;
+	Freenect2Device* device = context.openDevice({dir.write("frame_1000_1.depth", packet_of(1))}, new CpuPacketPipeline());
+	device->setIrAndDepthFrameListener(&listener);
+
+	CHECK(device->start());
+	std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+	CHECK(device->stop());
+	CHECK(listener.wait_for(0).empty());
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -248,6 +263,7 @@ int main(int argc, char** argv)
 		{"malformed_names_are_skipped", test_malformed_names_are_skipped},
 		{"all_frames_are_delivered", test_all_frames_are_delivered},
 		{"binary_content", test_binary_content},
+		{"cpu_decoding_without_calibration", test_cpu_decoding_without_calibration},
 	};
 
 	for (const auto& test : tests)

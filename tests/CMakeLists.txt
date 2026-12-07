@@ -40,6 +40,20 @@ if(LIBFREENECT2_WITH_OPENGL_SUPPORT)
   set_tests_properties(opengl_context_test PROPERTIES TIMEOUT 30)
 endif()
 
+# Missing and replaced calibration tables, one process per depth backend
+freenect2_add_test_executable(calibration_test)
+set(calibration_backends cpu)
+if(LIBFREENECT2_WITH_OPENGL_SUPPORT)
+  list(APPEND calibration_backends gl)
+endif()
+if(LIBFREENECT2_WITH_OPENCL_SUPPORT)
+  list(APPEND calibration_backends cl)
+endif()
+foreach(backend IN LISTS calibration_backends)
+  add_test(NAME calibration_${backend} COMMAND calibration_test ${backend})
+  set_tests_properties(calibration_${backend} PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)
+endforeach()
+
 # One process per case: a broken replay device crashes or hangs rather than fails
 freenect2_add_test_executable(replay_test)
 foreach(case
@@ -50,7 +64,8 @@ foreach(case
     underscores_in_path_and_prefix
     malformed_names_are_skipped
     all_frames_are_delivered
-    binary_content)
+    binary_content
+    cpu_decoding_without_calibration)
   add_test(NAME replay_${case} COMMAND replay_test ${case})
   set_tests_properties(replay_${case} PROPERTIES TIMEOUT 20)
 endforeach()

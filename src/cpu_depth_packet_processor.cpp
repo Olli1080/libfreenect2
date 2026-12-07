@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <mutex>
 
 #include <limits>
 
@@ -269,6 +270,11 @@ inline int bfi(int width, int offset, int src2, int src3)
 class CpuDepthPacketProcessorImpl: public WithPerfLogging
 {
 public:
+  /** Tables and settings may be replaced from another thread while packets are processed. */
+  std::mutex calibration_mutex;
+  bool has_xz_tables = false, has_lookup_table = false, has_p0_tables = false;
+  bool reported_missing_tables = false;
+
   Mat<uint16_t> p0_table0, p0_table1, p0_table2;
   Mat<float> x_table, z_table;
 
@@ -812,8 +818,9 @@ CpuDepthPacketProcessor::~CpuDepthPacketProcessor()
 
 void CpuDepthPacketProcessor::setConfiguration(const libfreenect2::DepthPacketProcessor::Config &config)
 {
+  std::lock_guard<std::mutex> lock(impl_->calibration_mutex);
   DepthPacketProcessor::setConfiguration(config);
-  
+
   impl_->params.min_depth = config.MinDepth * 1000.0f;
   impl_->params.max_depth = config.MaxDepth * 1000.0f;
   impl_->enable_bilateral_filter = config.EnableBilateralFilter;
@@ -836,6 +843,8 @@ void CpuDepthPacketProcessor::loadP0TablesFromCommandResponse(unsigned char* buf
     return;
   }
 
+  std::lock_guard<std::mutex> lock(impl_->calibration_mutex);
+
   if(impl_->flip_ptables)
   {
     flipHorizontal(Mat<uint16_t>(424, 512, p0table->p0table0), impl_->p0_table0);
@@ -853,20 +862,27 @@ void CpuDepthPacketProcessor::loadP0TablesFromCommandResponse(unsigned char* buf
   impl_->fillTrigTable(impl_->p0_table0, impl_->trig_table0);
   impl_->fillTrigTable(impl_->p0_table1, impl_->trig_table1);
   impl_->fillTrigTable(impl_->p0_table2, impl_->trig_table2);
+  impl_->has_p0_tables = true;
 }
 
 void CpuDepthPacketProcessor::loadXZTables(const float *xtable, const float *ztable)
 {
+  std::lock_guard<std::mutex> lock(impl_->calibration_mutex);
+
   impl_->x_table.create(424, 512);
   std::copy(xtable, xtable + TABLE_SIZE, impl_->x_table.ptr(0,0));
 
   impl_->z_table.create(424, 512);
   std::copy(ztable, ztable + TABLE_SIZE, impl_->z_table.ptr(0,0));
+  impl_->has_xz_tables = true;
 }
 
 void CpuDepthPacketProcessor::loadLookupTable(const short *lut)
 {
+  std::lock_guard<std::mutex> lock(impl_->calibration_mutex);
+
   std::copy(lut, lut + LUT_SIZE, impl_->lut11to16);
+  impl_->has_lookup_table = true;
 }
 
 /**
@@ -876,6 +892,21 @@ void CpuDepthPacketProcessor::loadLookupTable(const short *lut)
 void CpuDepthPacketProcessor::process(const DepthPacket &packet)
 {
   if(listener_ == nullptr) return;
+
+  // Released before the listener runs, which may well load tables or change the configuration
+  std::unique_lock<std::mutex> calibration(impl_->calibration_mutex);
+
+  // A device loads all tables before it streams. A replay device only has what the application gave it.
+  if(!impl_->has_xz_tables || !impl_->has_lookup_table || !impl_->has_p0_tables)
+  {
+    if(!impl_->reported_missing_tables)
+    {
+      impl_->reported_missing_tables = true;
+      LOG_ERROR("calibration tables missing (x/z: {}, lookup: {}, P0: {}), dropping depth packets",
+                impl_->has_xz_tables, impl_->has_lookup_table, impl_->has_p0_tables);
+    }
+    return;
+  }
 
   impl_->startTiming();
 
@@ -955,6 +986,8 @@ void CpuDepthPacketProcessor::process(const DepthPacket &packet)
         impl_->processPixelStage2(x, y, m_ptr + 0, m_ptr + 3, m_ptr + 6, out_ir.ptr(423 - y, x), out_depth.ptr(423 - y, x), nullptr);
       }
   }
+
+  calibration.unlock();
 
   std::string timing = impl_->stopTiming(LOG_SOURCE);
   if (!timing.empty())
