@@ -178,21 +178,52 @@ void test_close()
 	CHECK(wire.take().empty());
 }
 
-void test_start_replaces_camera_parameters()
+std::vector<float> x_table(DumpPacketPipeline& pipeline)
 {
-	// As documented at Freenect2Device::start(): own calibration values have to be set after it
+	size_t length = 0;
+	const float* table = pipeline.getDepthXTable(&length);
+	return std::vector<float>(table, table + length / sizeof(float));
+}
+
+void test_own_camera_parameters()
+{
+	Wire wire;
+	auto* pipeline = new DumpPacketPipeline();
+	auto device = make_device(wire, pipeline);
+	CHECK(device->open());
+	CHECK(device->getIrCameraParams().fx == 0.0f); // nothing known yet, not garbage
+	CHECK(device->getColorCameraParams().fx == 0.0f);
+
+	Freenect2Device::IrCameraParams own{};
+	own.fx = own.fy = 400.0f;
+	own.cx = 256.0f;
+	own.cy = 212.0f;
+	device->setIrCameraParams(own);
+	const std::vector<float> own_table = x_table(*pipeline);
+
+	// start() reads the factory values, but keeps what the application has set, also after a restart
+	for (int run = 0; run < 2; ++run)
+	{
+		CHECK(device->start());
+		CHECK(device->getIrCameraParams().fx == 400.0f);
+		CHECK(x_table(*pipeline) == own_table);                  // and so does the depth processor
+		CHECK(device->getColorCameraParams().fx == device_color_f); // nothing set for color: factory
+		CHECK(device->stop());
+	}
+}
+
+void test_own_color_parameters()
+{
 	Wire wire;
 	auto device = make_device(wire);
 	CHECK(device->open());
 
-	Freenect2Device::IrCameraParams own{};
-	own.fx = own.fy = 400.0f;
-	device->setIrCameraParams(own);
+	Freenect2Device::ColorCameraParams own{};
+	own.fx = 1000.0f;
+	device->setColorCameraParams(own);
 	CHECK(device->start());
+	CHECK(device->getColorCameraParams().fx == 1000.0f);
 	CHECK(device->getIrCameraParams().fx == device_ir_fx);
-
-	device->setIrCameraParams(own);
-	CHECK(device->getIrCameraParams().fx == 400.0f);
 }
 
 void test_replacement_backend_gets_calibration()
@@ -258,6 +289,44 @@ void test_settings_after_close()
 	check_log(wire.take(), {}, "settings after close");
 }
 
+void test_setting_errors()
+{
+	Wire wire;
+	auto device = make_device(wire);
+	CHECK(device->open());
+
+	CHECK(device->setColorSetting(COLOR_SETTING_SET_ACS, 0u));
+	CHECK(device->setColorSetting(COLOR_SETTING_SET_DIGITAL_GAIN, 1.0f));
+	CHECK(device->setColorAutoExposure(0.0f));
+	CHECK(device->setColorSemiAutoExposure(10.0f));
+	CHECK(device->setColorManualExposure(10.0f, 2.0f));
+	CHECK(device->setLedStatus(LedSettings{}));
+	CHECK(device->tryGetColorSetting(COLOR_SETTING_GET_ANALOG_GAIN) == device_setting_value);
+	CHECK(device->tryGetColorSettingFloat(COLOR_SETTING_GET_ANALOG_GAIN) == 1.0f);
+
+	// one command of several fails: reported, and the others are still sent
+	wire.take();
+	wire.failing = name_of(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 4u));
+	CHECK(!device->setColorManualExposure(10.0f, 2.0f));
+	CHECK(wire.take().size() == 4);
+
+	wire.failing = name_of(ColorSettingCommand(COLOR_SETTING_GET_ANALOG_GAIN));
+	CHECK(!device->tryGetColorSetting(COLOR_SETTING_GET_ANALOG_GAIN));
+	CHECK(!device->tryGetColorSettingFloat(COLOR_SETTING_GET_ANALOG_GAIN));
+	CHECK(device->getColorSetting(COLOR_SETTING_GET_ANALOG_GAIN) == 0u);
+
+	wire.failing.clear();
+	wire.short_responses = true;
+	CHECK(!device->tryGetColorSetting(COLOR_SETTING_GET_ANALOG_GAIN));
+
+	wire.short_responses = false;
+	CHECK(device->close());
+	CHECK(!device->setColorSetting(COLOR_SETTING_SET_ACS, 0u));
+	CHECK(!device->setColorAutoExposure(0.0f));
+	CHECK(!device->setLedStatus(LedSettings{}));
+	CHECK(!device->tryGetColorSetting(COLOR_SETTING_GET_ANALOG_GAIN));
+}
+
 } // namespace
 
 int main()
@@ -274,9 +343,11 @@ int main()
 		{"stop", test_stop},
 		{"color stream", test_color_stream},
 		{"close", test_close},
-		{"start replaces camera parameters", test_start_replaces_camera_parameters},
+		{"own camera parameters", test_own_camera_parameters},
+		{"own color parameters", test_own_color_parameters},
 		{"replacement backend gets calibration", test_replacement_backend_gets_calibration},
 		{"color settings", test_color_settings},
+		{"setting errors", test_setting_errors},
 		{"settings after close", test_settings_after_close},
 	};
 

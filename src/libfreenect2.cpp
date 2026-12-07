@@ -78,14 +78,16 @@ public:
   void setColorFrameListener(FrameListener* listener) override;
   void setIrAndDepthFrameListener(FrameListener* listener) override;
 
-  void setColorAutoExposure(float exposure_compensation) override {}
-  void setColorSemiAutoExposure(float pseudo_exposure_time_ms) override {}
-  void setColorManualExposure(float integration_time_ms, float analog_gain) override {}
-  void setColorSetting(ColorSettingCommandType cmd, uint32_t value) override {}
-  void setColorSetting(ColorSettingCommandType cmd, float value) override {}
+  bool setColorAutoExposure(float exposure_compensation) override { return false; }
+  bool setColorSemiAutoExposure(float pseudo_exposure_time_ms) override { return false; }
+  bool setColorManualExposure(float integration_time_ms, float analog_gain) override { return false; }
+  bool setColorSetting(ColorSettingCommandType cmd, uint32_t value) override { return false; }
+  bool setColorSetting(ColorSettingCommandType cmd, float value) override { return false; }
+  std::optional<uint32_t> tryGetColorSetting(ColorSettingCommandType) override { return std::nullopt; }
+  std::optional<float> tryGetColorSettingFloat(ColorSettingCommandType) override { return std::nullopt; }
   uint32_t getColorSetting(ColorSettingCommandType cmd) override { return 0u; }
   float getColorSettingFloat(ColorSettingCommandType cmd) override { return 0.0f; }
-  void setLedStatus(LedSettings led) override {}
+  bool setLedStatus(LedSettings led) override { return false; }
 
   bool open();
 
@@ -116,8 +118,8 @@ private:
   std::unique_ptr<std::thread> t_;
   std::atomic<bool> running_; ///< stop() clears it while run() reads it
 
-  Freenect2Device::IrCameraParams ir_camera_params_;
-  Freenect2Device::ColorCameraParams rgb_camera_params_;
+  Freenect2Device::IrCameraParams ir_camera_params_{};
+  Freenect2Device::ColorCameraParams rgb_camera_params_{};
 };
 
 class Freenect2ReplayImpl

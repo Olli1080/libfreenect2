@@ -103,9 +103,16 @@ Freenect2Device::IrCameraParams Freenect2DeviceImpl::getIrCameraParams()
 void Freenect2DeviceImpl::setColorCameraParams(const Freenect2Device::ColorCameraParams &params)
 {
   rgb_camera_params_ = params;
+  has_own_color_camera_params_ = true;
 }
 
 void Freenect2DeviceImpl::setIrCameraParams(const Freenect2Device::IrCameraParams &params)
+{
+  has_own_ir_camera_params_ = true;
+  applyIrCameraParams(params);
+}
+
+void Freenect2DeviceImpl::applyIrCameraParams(const Freenect2Device::IrCameraParams &params)
 {
   ir_camera_params_ = params;
   has_ir_camera_params_ = true;
@@ -230,69 +237,79 @@ bool Freenect2DeviceImpl::sendSetting(const CommandBase &command, CommandChannel
   return transport_->commands().execute(command, result);
 }
 
-void Freenect2DeviceImpl::setColorAutoExposure(float exposure_compensation)
+bool Freenect2DeviceImpl::setColorAutoExposure(float exposure_compensation)
 {
-  CommandChannel::Result result;
-  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_ACS, 0u), result);
-  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 0u), result);  // 0 == Fully auto
-  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_COMPENSATION, exposure_compensation), result);
+  // every command is sent, even after one has failed
+  bool ok = setColorSetting(COLOR_SETTING_SET_ACS, 0u);
+  ok = setColorSetting(COLOR_SETTING_SET_EXPOSURE_MODE, 0u) && ok;  // 0 == Fully auto
+  return setColorSetting(COLOR_SETTING_SET_EXPOSURE_COMPENSATION, exposure_compensation) && ok;
 }
 
-void Freenect2DeviceImpl::setColorSemiAutoExposure(float pseudo_exposure_time_ms)
+bool Freenect2DeviceImpl::setColorSemiAutoExposure(float pseudo_exposure_time_ms)
 {
-  CommandChannel::Result result;
-  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_ACS, 0u), result);
-  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 3u), result);  // 3 == Semi-auto
-  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_TIME_MS, pseudo_exposure_time_ms), result);
+  bool ok = setColorSetting(COLOR_SETTING_SET_ACS, 0u);
+  ok = setColorSetting(COLOR_SETTING_SET_EXPOSURE_MODE, 3u) && ok;  // 3 == Semi-auto
+  return setColorSetting(COLOR_SETTING_SET_EXPOSURE_TIME_MS, pseudo_exposure_time_ms) && ok;
 }
 
-void Freenect2DeviceImpl::setColorManualExposure(float integration_time_ms, float analog_gain)
+bool Freenect2DeviceImpl::setColorManualExposure(float integration_time_ms, float analog_gain)
 {
-  CommandChannel::Result result;
-  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_ACS, 0u), result);
-  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 4u), result);  // 4 == Fully manual
-  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_INTEGRATION_TIME, integration_time_ms), result);
-  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_ANALOG_GAIN, analog_gain), result);
+  bool ok = setColorSetting(COLOR_SETTING_SET_ACS, 0u);
+  ok = setColorSetting(COLOR_SETTING_SET_EXPOSURE_MODE, 4u) && ok;  // 4 == Fully manual
+  ok = setColorSetting(COLOR_SETTING_SET_INTEGRATION_TIME, integration_time_ms) && ok;
+  return setColorSetting(COLOR_SETTING_SET_ANALOG_GAIN, analog_gain) && ok;
 }
 
-void Freenect2DeviceImpl::setColorSetting(ColorSettingCommandType cmd, uint32_t value)
+bool Freenect2DeviceImpl::setColorSetting(ColorSettingCommandType cmd, uint32_t value)
 {
   CommandChannel::Result result;
-  sendSetting(ColorSettingCommand(cmd, value), result);
+  return sendSetting(ColorSettingCommand(cmd, value), result);
 }
 
-void Freenect2DeviceImpl::setColorSetting(ColorSettingCommandType cmd, float value)
+bool Freenect2DeviceImpl::setColorSetting(ColorSettingCommandType cmd, float value)
 {
   CommandChannel::Result result;
-  sendSetting(ColorSettingCommand(cmd, value), result);
+  return sendSetting(ColorSettingCommand(cmd, value), result);
+}
+
+std::optional<uint32_t> Freenect2DeviceImpl::tryGetColorSetting(ColorSettingCommandType cmd)
+{
+  CommandChannel::Result result;
+  if (!sendSetting(ColorSettingCommand(cmd), result))
+    return std::nullopt;
+  if (result.size() < sizeof(ColorSettingResponse))
+  {
+    LOG_WARNING("failed to get color setting, response size {} too small, expected {}", result.size(), sizeof(ColorSettingResponse));
+    return std::nullopt;
+  }
+  ColorSettingResponse const* data = reinterpret_cast<ColorSettingResponse const*>(result.data());
+  return uint32_t(data->Data);
+}
+
+std::optional<float> Freenect2DeviceImpl::tryGetColorSettingFloat(ColorSettingCommandType cmd)
+{
+  const std::optional<uint32_t> data = tryGetColorSetting(cmd);
+  if (!data)
+    return std::nullopt;
+  float out;
+  memcpy(&out, &*data, sizeof(out));
+  return out;
 }
 
 uint32_t Freenect2DeviceImpl::getColorSetting(ColorSettingCommandType cmd)
 {
-  CommandChannel::Result result;
-  if (!sendSetting(ColorSettingCommand(cmd), result) && state_ == Closed)
-    return 0u;
-  if (result.size() < sizeof(ColorSettingResponse))
-  {
-    LOG_WARNING("failed to get color setting, response size {} too small, expected {}", result.size(), sizeof(ColorSettingResponse));
-    return 0u;
-  }
-  ColorSettingResponse const* data = reinterpret_cast<ColorSettingResponse const*>(result.data());
-  return data->Data;
+  return tryGetColorSetting(cmd).value_or(0u);
 }
 
 float Freenect2DeviceImpl::getColorSettingFloat(ColorSettingCommandType cmd)
 {
-  uint32_t data = getColorSetting(cmd);
-  float out;
-  memcpy(&out, &data, sizeof(out));
-  return out;
+  return tryGetColorSettingFloat(cmd).value_or(0.0f);
 }
 
-void Freenect2DeviceImpl::setLedStatus(LedSettings led)
+bool Freenect2DeviceImpl::setLedStatus(LedSettings led)
 {
   CommandChannel::Result result;
-  sendSetting(LedSettingCommand(led), result);
+  return sendSetting(LedSettingCommand(led), result);
 }
 
 bool Freenect2DeviceImpl::open()
@@ -385,7 +402,8 @@ bool Freenect2DeviceImpl::startStreams(bool enable_rgb, bool enable_depth)
     LOG_WARNING("serial number reported by libusb {} differs from serial number {} in device protocol! ", serial_, new_serial);
 
   if (!transport_->commands().execute(ReadDepthCameraParametersCommand(nextCommandSeq()), result)) return false;
-  setIrCameraParams(DepthCameraParamsResponse(result).toIrCameraParams());
+  if (!has_own_ir_camera_params_)
+    applyIrCameraParams(DepthCameraParamsResponse(result).toIrCameraParams());
 
   if (!transport_->commands().execute(ReadP0TablesCommand(nextCommandSeq()), result)) return false;
   p0_tables_.assign(result.data(), result.data() + result.size());
@@ -393,7 +411,8 @@ bool Freenect2DeviceImpl::startStreams(bool enable_rgb, bool enable_depth)
     pipeline_->getDepthPacketProcessor()->loadP0TablesFromCommandResponse(result.data(), result.size());
 
   if (!transport_->commands().execute(ReadRgbCameraParametersCommand(nextCommandSeq()), result)) return false;
-  setColorCameraParams(RgbCameraParamsResponse(result).toColorCameraParams());
+  if (!has_own_color_camera_params_)
+    rgb_camera_params_ = RgbCameraParamsResponse(result).toColorCameraParams();
 
   if (!transport_->commands().execute(SetModeEnabledWith0x00640064Command(nextCommandSeq()), result)) return false;
   if (!transport_->commands().execute(SetModeDisabledCommand(nextCommandSeq()), result)) return false;

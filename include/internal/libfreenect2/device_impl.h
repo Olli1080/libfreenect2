@@ -66,8 +66,15 @@ private:
 
   std::unique_ptr<PacketPipeline> pipeline_;
   std::string serial_, firmware_;
-  Freenect2Device::IrCameraParams ir_camera_params_;
-  Freenect2Device::ColorCameraParams rgb_camera_params_;
+  Freenect2Device::IrCameraParams ir_camera_params_{};
+  Freenect2Device::ColorCameraParams rgb_camera_params_{};
+
+  // Set by the application: start() does not replace these with the factory values
+  bool has_own_ir_camera_params_ = false;
+  bool has_own_color_camera_params_ = false;
+
+  /** Take the IR parameters and load the tables derived from them into the depth processor. */
+  void applyIrCameraParams(const Freenect2Device::IrCameraParams &params);
 
   // State a replacement depth processor has to be given, see replaceDepthPipeline()
   bool has_ir_camera_params_;
@@ -104,14 +111,16 @@ public:
 
   void setColorFrameListener(libfreenect2::FrameListener* rgb_frame_listener) override;
   void setIrAndDepthFrameListener(libfreenect2::FrameListener* ir_frame_listener) override;
-  void setColorAutoExposure(float exposure_compensation = 0) override;
-  void setColorSemiAutoExposure(float pseudo_exposure_time_ms) override;
-  void setColorManualExposure(float integration_time_ms, float analog_gain) override;
-  void setColorSetting(ColorSettingCommandType cmd, uint32_t value) override;
-  void setColorSetting(ColorSettingCommandType cmd, float value) override;
+  bool setColorAutoExposure(float exposure_compensation = 0) override;
+  bool setColorSemiAutoExposure(float pseudo_exposure_time_ms) override;
+  bool setColorManualExposure(float integration_time_ms, float analog_gain) override;
+  bool setColorSetting(ColorSettingCommandType cmd, uint32_t value) override;
+  bool setColorSetting(ColorSettingCommandType cmd, float value) override;
+  std::optional<uint32_t> tryGetColorSetting(ColorSettingCommandType cmd) override;
+  std::optional<float> tryGetColorSettingFloat(ColorSettingCommandType cmd) override;
   uint32_t getColorSetting(ColorSettingCommandType cmd) override;
   float getColorSettingFloat(ColorSettingCommandType cmd) override;
-  void setLedStatus(LedSettings led) override;
+  bool setLedStatus(LedSettings led) override;
   bool start() override;
   bool startStreams(bool rgb, bool depth) override;
   bool stop() override;

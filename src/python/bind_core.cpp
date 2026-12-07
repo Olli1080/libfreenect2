@@ -200,6 +200,10 @@ void bindCore(py::module_ &m)
          py::arg("cmd"), py::arg("value"))
     .def("set_color_setting", py::overload_cast<ColorSettingCommandType, float>(&Freenect2Device::setColorSetting),
          py::arg("cmd"), py::arg("value"))
+    .def("try_get_color_setting", &Freenect2Device::tryGetColorSetting, py::arg("cmd"),
+         "The value, or None if the device is closed or does not answer.")
+    .def("try_get_color_setting_float", &Freenect2Device::tryGetColorSettingFloat, py::arg("cmd"),
+         "The value, or None if the device is closed or does not answer.")
     .def("get_color_setting", &Freenect2Device::getColorSetting, py::arg("cmd"))
     .def("get_color_setting_float", &Freenect2Device::getColorSettingFloat, py::arg("cmd"))
     .def("set_led_status", &Freenect2Device::setLedStatus, py::arg("led"))

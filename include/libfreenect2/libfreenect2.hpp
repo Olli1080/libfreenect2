@@ -35,6 +35,7 @@
 #include <libfreenect2/color_settings.h>
 #include <libfreenect2/led_settings.h>
 #include <libfreenect2/depth_processor_config.h>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -138,13 +139,13 @@ public:
   /** Replace factory preset color camera parameters.
    * We do not have a clear understanding of the meaning of the parameters right now.
    * You probably want to leave it as it is.
-   * start() and startStreams() overwrite them, see start().
+   * What is set here is kept by start() and startStreams(), see start().
    */
   virtual void setColorCameraParams(const ColorCameraParams &params) = 0;
 
   /** Replace factory preset depth camera parameters.
    * This decides accuracy in depth images. You are recommended to provide calibrated values.
-   * start() and startStreams() overwrite them, see start().
+   * What is set here is kept by start() and startStreams(), see start().
    */
   virtual void setIrCameraParams(const IrCameraParams &params) = 0;
 
@@ -201,8 +202,9 @@ public:
    * positive gives an overexposed image.
    * 
    * @param exposure_compensation Exposure compensation, range [-2.0, 2.0]
+   * @return false if the device could not be told, see setColorSetting().
    */
-  virtual void setColorAutoExposure(float exposure_compensation = 0) = 0;
+  virtual bool setColorAutoExposure(float exposure_compensation = 0) = 0;
 
   /** Sets a flicker-free exposure time of the RGB camera in pseudo-ms, value in range [0.0, 640] ms.
    * The actual frame integration time is set to a multiple of fluorescent light period
@@ -221,31 +223,44 @@ public:
    * 
    * @param pseudo_exposure_time_ms Pseudo-exposure time in milliseconds, range (0.0, 66.0+]
    */
-  virtual void setColorSemiAutoExposure(float pseudo_exposure_time_ms) = 0;
+  virtual bool setColorSemiAutoExposure(float pseudo_exposure_time_ms) = 0;
 
   /** Manually set true exposure time and analog gain of the RGB camera.
    * @param integration_time_ms True shutter time in milliseconds, range (0.0, 66.0]
    * @param analog_gain Analog gain, range [1.0, 4.0]
    */
-  virtual void setColorManualExposure(float integration_time_ms, float analog_gain) = 0;
+  virtual bool setColorManualExposure(float integration_time_ms, float analog_gain) = 0;
 
-  /** Set/get an individual setting value of the RGB camera. */
-  virtual void setColorSetting(ColorSettingCommandType cmd, uint32_t value) = 0;
-  virtual void setColorSetting(ColorSettingCommandType cmd, float value) = 0;
+  /** Set an individual setting value of the RGB camera.
+   * @return false if the device is closed or the command could not be exchanged with it. Whether the camera accepted
+   *         the value is not checked: the status codes it answers with are not understood.
+   */
+  virtual bool setColorSetting(ColorSettingCommandType cmd, uint32_t value) = 0;
+  virtual bool setColorSetting(ColorSettingCommandType cmd, float value) = 0;
+
+  /** Read an individual setting value of the RGB camera.
+   * @return no value if the device is closed or does not answer.
+   */
+  virtual std::optional<uint32_t> tryGetColorSetting(ColorSettingCommandType cmd) = 0;
+  virtual std::optional<float> tryGetColorSettingFloat(ColorSettingCommandType cmd) = 0;
+
+  /** Like tryGetColorSetting(), but 0 where that has no value. */
   virtual uint32_t getColorSetting(ColorSettingCommandType cmd) = 0;
   virtual float getColorSettingFloat(ColorSettingCommandType cmd) = 0;
 
   /** Set the settings of a Kinect LED.
    * @param led Settings for a single LED.
+   * @return false if the device is closed or the command could not be exchanged with it.
    */
-  virtual void setLedStatus(LedSettings led) = 0;
+  virtual bool setLedStatus(LedSettings led) = 0;
 
   /** Start data processing with both RGB and depth streams.
    * Set the frame listeners before this call, not while the device is streaming.
    *
-   * Starting a real device reads its factory camera parameters and replaces
-   * whatever setIrCameraParams() and setColorCameraParams() set before, so call
-   * those after starting. The same applies to startStreams().
+   * Starting a real device reads its factory camera parameters, for color and IR
+   * each unless setColorCameraParams() or setIrCameraParams() has set them. To get
+   * the factory values back, close the device and open it again. The same applies
+   * to startStreams().
    *
    * FrameListener will receive frames when the device is running.
    *
