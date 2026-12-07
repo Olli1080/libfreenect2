@@ -38,11 +38,14 @@
 #include <map>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
 
 #include <cstdint>
 
+// Bounded: without a current context glGetError() reports an error every time it is asked
 #define CHECKGL() do { \
-for (GLenum glerror = glGetError(); glerror != GL_NO_ERROR; glerror = glGetError()) \
+GLenum glerror = glGetError(); \
+for (int reported = 0; glerror != GL_NO_ERROR && reported < 8; ++reported, glerror = glGetError()) \
     LOG_ERROR("line {}: GL error {}", __LINE__, glerror); \
 } while(0)
 
@@ -75,6 +78,16 @@ ChangeCurrentOpenGLContext::~ChangeCurrentOpenGLContext()
     glfwMakeContextCurrent(nullptr);
   }
 }
+
+/** Exclusive use of the context on this thread. A context can be current on one thread only: packets are processed
+ * on one thread and the tables come from others, so each of them has to give it back. */
+struct LockedOpenGLContext
+{
+  std::lock_guard<std::mutex> lock; // declared first: the context is given back before the lock is
+  ChangeCurrentOpenGLContext current;
+
+  LockedOpenGLContext(std::mutex &mutex, GLFWwindow *context) : lock(mutex), current(context) {}
+};
 
 class WithOpenGLBindings
 {
@@ -405,6 +418,7 @@ class OpenGLDepthPacketProcessorImpl : public WithOpenGLBindings, public WithPer
 {
 public:
   GLFWwindow *opengl_context_ptr;
+  std::mutex context_mutex; ///< also guards config and params, which processing reads
   libfreenect2::DepthPacketProcessor::Config config;
 
   GLuint square_vbo, square_vao, stage1_framebuffer, filter1_framebuffer, stage2_framebuffer, filter2_framebuffer;
@@ -900,6 +914,7 @@ OpenGLDepthPacketProcessor::~OpenGLDepthPacketProcessor()
 
 void OpenGLDepthPacketProcessor::setConfiguration(const libfreenect2::DepthPacketProcessor::Config &config)
 {
+  std::lock_guard<std::mutex> lock(impl_->context_mutex);
   DepthPacketProcessor::setConfiguration(config);
   impl_->config = config;
 
@@ -911,7 +926,7 @@ void OpenGLDepthPacketProcessor::setConfiguration(const libfreenect2::DepthPacke
 
 void OpenGLDepthPacketProcessor::loadP0TablesFromCommandResponse(unsigned char* buffer, size_t buffer_length)
 {
-  ChangeCurrentOpenGLContext ctx(impl_->opengl_context_ptr);
+  LockedOpenGLContext ctx(impl_->context_mutex, impl_->opengl_context_ptr);
 
   size_t n = 512 * 424;
   libfreenect2::protocol::P0TablesResponse* p0table = (libfreenect2::protocol::P0TablesResponse*)buffer;
@@ -935,7 +950,7 @@ void OpenGLDepthPacketProcessor::loadP0TablesFromCommandResponse(unsigned char* 
 
 void OpenGLDepthPacketProcessor::loadXZTables(const float *xtable, const float *ztable)
 {
-  ChangeCurrentOpenGLContext ctx(impl_->opengl_context_ptr);
+  LockedOpenGLContext ctx(impl_->context_mutex, impl_->opengl_context_ptr);
 
   impl_->x_table.allocate(512, 424);
   std::copy_n(xtable, TABLE_SIZE, (float *)impl_->x_table.data.get());
@@ -948,7 +963,7 @@ void OpenGLDepthPacketProcessor::loadXZTables(const float *xtable, const float *
 
 void OpenGLDepthPacketProcessor::loadLookupTable(const short *lut)
 {
-  ChangeCurrentOpenGLContext ctx(impl_->opengl_context_ptr);
+  LockedOpenGLContext ctx(impl_->context_mutex, impl_->opengl_context_ptr);
 
   impl_->lut11to16.allocate(2048, 1);
   std::copy_n(lut, LUT_SIZE, (short *)impl_->lut11to16.data.get());
@@ -963,13 +978,16 @@ void OpenGLDepthPacketProcessor::process(const DepthPacket &packet)
 
   impl_->startTiming();
 
-  glfwMakeContextCurrent(impl_->opengl_context_ptr);
+  // Released before the listener runs, which may well load tables or change the configuration
+  {
+    LockedOpenGLContext ctx(impl_->context_mutex, impl_->opengl_context_ptr);
 
-  std::copy_n(packet.buffer, packet.buffer_length/10*9, impl_->input_data.data.get());
-  impl_->input_data.upload();
-  impl_->run(&ir, &depth);
+    std::copy_n(packet.buffer, packet.buffer_length/10*9, impl_->input_data.data.get());
+    impl_->input_data.upload();
+    impl_->run(&ir, &depth);
 
-  if(impl_->do_debug) glfwSwapBuffers(impl_->opengl_context_ptr);
+    if(impl_->do_debug) glfwSwapBuffers(impl_->opengl_context_ptr);
+  }
 
   std::string timing = impl_->stopTiming(LOG_SOURCE);
   if (!timing.empty())

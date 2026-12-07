@@ -34,6 +34,12 @@ foreach(name transfer_pool_test depth_parser_test frame_listener_test)
   set_tests_properties(${name} PROPERTIES TIMEOUT 60)
 endforeach()
 
+if(LIBFREENECT2_WITH_OPENGL_SUPPORT)
+  freenect2_add_test_executable(opengl_context_test) # needs a GPU
+  add_test(NAME opengl_context_test COMMAND opengl_context_test)
+  set_tests_properties(opengl_context_test PROPERTIES TIMEOUT 30)
+endif()
+
 # One process per case: a broken replay device crashes or hangs rather than fails
 freenect2_add_test_executable(replay_test)
 foreach(case
