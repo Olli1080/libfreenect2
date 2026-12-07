@@ -13,7 +13,8 @@ build="$HOME/build/libfreenect2-$variant" # inside the instance, which is much f
 config="$variant"
 flags=""
 case "$variant" in
-  asan) config=Debug; flags="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" ;;
+  # float-cast-overflow is not part of "undefined": NaN or huge values converted to integers
+  asan) config=Debug; flags="-fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer" ;;
   tsan) config=RelWithDebInfo; flags="-fsanitize=thread" ;;
 esac
 

@@ -29,6 +29,8 @@
 #define _USE_MATH_DEFINES
 #include <math.h>
 #include <libfreenect2/registration.h>
+#include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace libfreenect2
@@ -42,6 +44,14 @@ namespace libfreenect2
 // these seem to be hardcoded in the original SDK
 static const float depth_q = 0.01;
 static const float color_q = 0.002199;
+
+/** (int)(position + 0.5f), but -1 for what has no int: NaN, infinity and absurdly large values, which a broken or
+ * missing calibration produces. */
+static inline int roundPosition(float position)
+{
+  position += 0.5f;
+  return (position > -1e6f && position < 1e6f) ? static_cast<int>(position) : -1;
+}
 
 class RegistrationImpl
 {
@@ -132,7 +142,9 @@ void RegistrationImpl::apply(const Frame *rgb, const Frame *depth, Frame *undist
       rgb->width != 1920 || rgb->height != 1080 || rgb->bytes_per_pixel != 4 ||
       depth->width != 512 || depth->height != 424 || depth->bytes_per_pixel != 4 ||
       undistorted->width != 512 || undistorted->height != 424 || undistorted->bytes_per_pixel != 4 ||
-      registered->width != 512 || registered->height != 424 || registered->bytes_per_pixel != 4)
+      registered->width != 512 || registered->height != 424 || registered->bytes_per_pixel != 4 ||
+      // the filter writes into bigdepth, including its extra line at the top and at the bottom
+      (enable_filter && bigdepth && (bigdepth->width != 1920 || bigdepth->height != 1082 || bigdepth->bytes_per_pixel != 4)))
     return;
 
   const float *depth_data = (float*)depth->data;
@@ -201,37 +213,39 @@ void RegistrationImpl::apply(const Frame *rgb, const Frame *depth, Frame *undist
     const float z = depth_data[index];
     *undistorted_data = z;
 
-    // checking for invalid depth value
-    if(z <= 0.0f){
+    // checking for invalid depth value: non-positive, NaN or infinite
+    if(!(z > 0.0f && z < std::numeric_limits<float>::infinity())){
       *map_c_off = -1;
       continue;
     }
 
     // calculating x offset for rgb image based on depth value
     const float rx = (*map_x + (color.shift_m / z)) * color.fx + color_cx;
-    const int cx = rx; // same as round for positive numbers (0.5f was already added to color_cx)
     // getting y offset for depth image
     const int cy = *map_yi;
-    // combining offsets
-    const int c_off = cx + cy * 1920;
 
-    // check if c_off is outside of rgb image
-    // checking rx/cx is not needed because the color image is much wider then the depth image
-    if(c_off < 0 || c_off >= size_color){
+    // check if the position is outside of the rgb image; written so that NaN is outside, and before converting rx,
+    // which a depth close to zero or a broken calibration puts beyond what an int holds
+    if(!(rx >= 0.0f && rx < 1920.0f) || cy < 0 || cy >= 1080){
       *map_c_off = -1;
       continue;
     }
 
+    const int cx = rx; // same as round for positive numbers (0.5f was already added to color_cx)
+
     // saving the offset for later
-    *map_c_off = c_off;
+    *map_c_off = cx + cy * 1920;
 
     if(enable_filter){
       // setting a window around the filter map pixel corresponding to the color pixel with the current z value
-      int yi = (cy - filter_height_half) * 1920 + cx - filter_width_half; // index of first pixel to set
+      // the filter map has a border above and below, but none to the sides
+      const int c_first = std::max(-filter_width_half, -cx);
+      const int c_last = std::min(filter_width_half, 1919 - cx);
+      int yi = (cy - filter_height_half) * 1920 + cx; // index of the middle of the first row to set
       for(int r = -filter_height_half; r <= filter_height_half; ++r, yi += 1920) // index increased by a full row each iteration
       {
-        float *it = p_filter_map + yi;
-        for(int c = -filter_width_half; c <= filter_width_half; ++c, ++it)
+        float *it = p_filter_map + yi + c_first;
+        for(int c = c_first; c <= c_last; ++c, ++it)
         {
           // only set if the current z is smaller
           if(z < *it)
@@ -351,7 +365,7 @@ void RegistrationImpl::getPointXYZ (const Frame *undistorted, int r, int c, floa
   const float fx(1/depth.fx), fy(1/depth.fy);
   float* undistorted_data = (float *)undistorted->data;
   const float depth_val = undistorted_data[512*r+c]/1000.0f; //scaling factor, so that value of 1 is one meter.
-  if (isnan(depth_val) || depth_val <= 0.001)
+  if (!std::isfinite(depth_val) || depth_val <= 0.001)
   {
     //depth value is not valid
     x = y = z = bad_point;
@@ -387,8 +401,8 @@ RegistrationImpl::RegistrationImpl(Freenect2Device::IrCameraParams depth_p, Free
       // compute the dirstored coordinate for current pixel
       distort(x,y,mx,my);
       // rounding the values and check if the pixel is inside the image
-      ix = (int)(mx + 0.5f);
-      iy = (int)(my + 0.5f);
+      ix = roundPosition(mx);
+      iy = roundPosition(my);
       if(ix < 0 || ix >= 512 || iy < 0 || iy >= 424)
         index = -1;
       else
@@ -401,7 +415,7 @@ RegistrationImpl::RegistrationImpl(Freenect2Device::IrCameraParams depth_p, Free
       *map_x++ = rx;
       *map_y++ = ry;
       // compute the y offset to minimize later computations
-      *map_yi++ = (int)(ry + 0.5f);
+      *map_yi++ = roundPosition(ry);
     }
   }
 }

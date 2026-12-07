@@ -77,6 +77,7 @@ public:
    * @param[out] registered Color image for the depth image (512x424)
    * @param enable_filter Filter out pixels not visible to both cameras.
    * @param[out] bigdepth If not `NULL`, return mapping of depth onto colors (1920x1082 float). **1082** not 1080, with a blank top and bottom row.
+   *   Filled only with `enable_filter`. apply() does nothing if it has any other size.
    * @param[out] color_depth_map Index of mapped color pixel for each depth pixel (512x424).
    */
   void apply(const Frame* rgb, const Frame* depth, Frame* undistorted, Frame* registered, const bool enable_filter = true, Frame* bigdepth = nullptr, int* color_depth_map = nullptr) const;

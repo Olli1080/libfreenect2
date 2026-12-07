@@ -40,6 +40,10 @@ if(LIBFREENECT2_WITH_OPENGL_SUPPORT)
   set_tests_properties(opengl_context_test PROPERTIES TIMEOUT 30)
 endif()
 
+freenect2_add_test_executable(registration_test)
+add_test(NAME registration_test COMMAND registration_test)
+set_tests_properties(registration_test PROPERTIES TIMEOUT 60)
+
 # Missing and replaced calibration tables, one process per depth backend
 freenect2_add_test_executable(calibration_test)
 set(calibration_backends cpu)
