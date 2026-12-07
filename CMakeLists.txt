@@ -239,6 +239,9 @@ if(BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
 endif()
+if(BUILD_FUZZERS)
+  add_subdirectory(tests/fuzz)
+endif()
 
 # --- OpenNI2 Driver ---
 if(BUILD_OPENNI2_DRIVER AND LIBFREENECT2_WITH_OPENNI2_SUPPORT)
