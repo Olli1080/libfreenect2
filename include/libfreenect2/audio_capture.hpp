@@ -26,11 +26,13 @@
 
 /** @file audio_capture.hpp Kinect v2 microphone array capture.
  *
- * Not part of libfreenect2 core: the mic array is a standard OS audio
- * capture endpoint (confirmed: Windows exposes it as a plain WASAPI
- * "Microphone Array (Xbox NUI Sensor)" device, no vendor driver or Kinect
- * USB protocol involved), so this lives in its own freenect2_audio library
- * rather than being linked into freenect2 core, which stays video/depth-only.
+ * Not part of libfreenect2 core: this lives in its own freenect2_audio
+ * library, and core stays video/depth-only.
+ *
+ * The mic array is a USB Audio Class interface of the Kinect. It is read
+ * directly with libusb isochronous transfers (through UsbDk on Windows), not
+ * through the OS audio stack: the USB reset that opening the video device
+ * performs breaks an OS capture session. See audio_capture.cpp.
  */
 
 #ifndef LIBFREENECT2_AUDIO_CAPTURE_HPP_

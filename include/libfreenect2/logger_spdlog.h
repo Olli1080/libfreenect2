@@ -59,8 +59,8 @@ FREENECT2_LOGGING_EXPORT void setSpdlogLogger(std::shared_ptr<spdlog::logger> lo
 FREENECT2_LOGGING_EXPORT std::shared_ptr<spdlog::logger> getSpdlogLogger();
 
 /** A ready-made stderr spdlog logger at `level`, pattern `[%l] %v`,
- * flushing every line -- the same logger the library uses by default.
- * Install it with setSpdlogLogger(). */
+ * flushing every line. The built-in sink writes lines of the same shape
+ * without using spdlog. Install it with setSpdlogLogger(). */
 FREENECT2_LOGGING_EXPORT std::shared_ptr<spdlog::logger>
     createConsoleLogger(spdlog::level::level_enum level);
 

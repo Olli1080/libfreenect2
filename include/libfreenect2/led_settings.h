@@ -27,6 +27,8 @@
 #ifndef LED_SETTINGS_H_
 #define LED_SETTINGS_H_
 
+#include <stdint.h>
+
 namespace libfreenect2
 {
 

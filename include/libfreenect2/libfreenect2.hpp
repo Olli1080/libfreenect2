@@ -138,11 +138,13 @@ public:
   /** Replace factory preset color camera parameters.
    * We do not have a clear understanding of the meaning of the parameters right now.
    * You probably want to leave it as it is.
+   * start() and startStreams() overwrite them, see start().
    */
   virtual void setColorCameraParams(const ColorCameraParams &params) = 0;
 
   /** Replace factory preset depth camera parameters.
    * This decides accuracy in depth images. You are recommended to provide calibrated values.
+   * start() and startStreams() overwrite them, see start().
    */
   virtual void setIrCameraParams(const IrCameraParams &params) = 0;
 
@@ -239,7 +241,11 @@ public:
   virtual void setLedStatus(LedSettings led) = 0;
 
   /** Start data processing with both RGB and depth streams.
-   * All above configuration must only be called before start() or after stop().
+   * Set the frame listeners before this call, not while the device is streaming.
+   *
+   * Starting a real device reads its factory camera parameters and replaces
+   * whatever setIrCameraParams() and setColorCameraParams() set before, so call
+   * those after starting. The same applies to startStreams().
    *
    * FrameListener will receive frames when the device is running.
    *
