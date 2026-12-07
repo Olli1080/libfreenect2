@@ -22,6 +22,18 @@ foreach(name device_test context_test)
   set_tests_properties(${name} PROPERTIES TIMEOUT 60)
 endforeach()
 
+# Data path: from USB transfers over the stream parsers to the listener
+freenect2_add_test_executable(transfer_pool_test)
+target_sources(transfer_pool_test PRIVATE ${PROJECT_SOURCE_DIR}/src/transfer_pool.cpp)
+freenect2_add_test_executable(depth_parser_test)
+target_sources(depth_parser_test PRIVATE ${PROJECT_SOURCE_DIR}/src/depth_packet_stream_parser.cpp)
+target_link_libraries(depth_parser_test PRIVATE freenect2_support) # allocators and processor base classes
+freenect2_add_test_executable(frame_listener_test)
+foreach(name transfer_pool_test depth_parser_test frame_listener_test)
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES TIMEOUT 60)
+endforeach()
+
 # One process per case: a broken replay device crashes or hangs rather than fails
 freenect2_add_test_executable(replay_test)
 foreach(case

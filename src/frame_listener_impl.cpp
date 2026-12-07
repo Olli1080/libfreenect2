@@ -225,7 +225,8 @@ bool SyncMultiFrameListener::onNewFrame(Frame::Type type, Frame *frame)
         {
           SyncMultiFrameListenerImpl::releaseMap(impl_->building_);
           impl_->building_frame_types_ = 0;
-          return impl_->copy_;   // copy mode: we own the copies (freed); zero-copy: pipeline keeps its buffer
+          // Only a queueing listener gets here, and it holds copies: the caller keeps its frame
+          return false;
         }
         SyncMultiFrameListenerImpl::releaseMap(impl_->ready_.front());
         impl_->ready_.pop_front();

@@ -311,11 +311,10 @@ void IsoTransferPool::processTransfer(libusb_transfer* transfer)
 
   for(size_t i = 0; i < num_packets_; ++i)
   {
-    if(transfer->iso_packet_desc[i].status != LIBUSB_TRANSFER_COMPLETED) continue;
-
-    if(callback_)
+    if(transfer->iso_packet_desc[i].status == LIBUSB_TRANSFER_COMPLETED && callback_)
       callback_->onDataReceived(ptr, transfer->iso_packet_desc[i].actual_length);
 
+    // every packet has its place in the buffer, whether it arrived or not
     ptr += transfer->iso_packet_desc[i].length;
   }
 }

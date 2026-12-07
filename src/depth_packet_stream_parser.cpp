@@ -175,17 +175,19 @@ void DepthPacketStreamParser::onDataReceived(unsigned char* buffer, size_t in_le
 
         Buffer &fb = *packet_.memory;
 
-        // set the bit corresponding to the subsequence number to 1
-        current_subsequence_ |= 1 << footer->subsequence;
+        uint32_t const subsequence = footer->subsequence; // a packed field cannot be bound to the logger's reference
 
-        if(footer->subsequence * footer->length > fb.capacity)
+        // A packet is ten subpackets, anything else is a damaged footer. footer->length fits the working buffer,
+        // which is a tenth of the front buffer, so every subsequence below ten stays inside it.
+        if(subsequence >= 10)
         {
-                    uint32_t const subsequence = footer->subsequence; // a packed field cannot be bound to the logger's reference
-                    LOG_DEBUG("front buffer too short! subsequence number is {}", subsequence);
+          LOG_DEBUG("invalid subsequence number {}", subsequence);
         }
         else
         {
-          memcpy(fb.data + (footer->subsequence * footer->length), wb.data + (wb.length - footer->length), footer->length);
+          // set the bit corresponding to the subsequence number to 1
+          current_subsequence_ |= 1 << subsequence;
+          memcpy(fb.data + (subsequence * footer->length), wb.data + (wb.length - footer->length), footer->length);
         }
       }
 
