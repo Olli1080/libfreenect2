@@ -40,6 +40,7 @@ LOCAL_SRC_FILES := \
   $(LIBFREENECT2_SRC)/cpu_depth_packet_processor.cpp \
   $(LIBFREENECT2_SRC)/depth_packet_processor.cpp \
   $(LIBFREENECT2_SRC)/depth_packet_stream_parser.cpp \
+  $(LIBFREENECT2_SRC)/device_impl.cpp \
   $(LIBFREENECT2_SRC)/event_loop.cpp \
   $(LIBFREENECT2_SRC)/frame.cpp \
   $(LIBFREENECT2_SRC)/frame_listener_impl.cpp \
@@ -52,7 +53,8 @@ LOCAL_SRC_FILES := \
   $(LIBFREENECT2_SRC)/rgb_packet_stream_parser.cpp \
   $(LIBFREENECT2_SRC)/transfer_pool.cpp \
   $(LIBFREENECT2_SRC)/turbojpeg/turbo_jpeg_rgb_packet_processor.cpp \
-  $(LIBFREENECT2_SRC)/usb_control.cpp
+  $(LIBFREENECT2_SRC)/usb_control.cpp \
+  $(LIBFREENECT2_SRC)/usb_device_transport.cpp
 
 LOCAL_SHARED_LIBRARIES += libusb libturbojpeg libspdlog libfmt
 

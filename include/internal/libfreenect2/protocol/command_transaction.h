@@ -30,24 +30,23 @@
 #include <vector>
 #include <libusb.h>
 #include <libfreenect2/protocol/command.h>
+#include <libfreenect2/usb/device_transport.h>
 
 namespace libfreenect2
 {
 namespace protocol
 {
 
-class CommandTransaction
+class CommandTransaction : public CommandChannel
 {
 public:
   static const int ResponseCompleteLength = 16;
   static const uint32_t ResponseCompleteMagic = 0x0A6FE000;
 
-  typedef std::vector<unsigned char> Result;
-
   CommandTransaction(libusb_device_handle *handle, int inbound_endpoint, int outbound_endpoint);
-  ~CommandTransaction() noexcept;
+  ~CommandTransaction() noexcept override;
 
-  bool execute(const CommandBase& command, Result& result);
+  bool execute(const CommandBase& command, Result& result) override;
 private:
   libusb_device_handle *handle_;
   int inbound_endpoint_, outbound_endpoint_, timeout_;

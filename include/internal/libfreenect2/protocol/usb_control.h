@@ -29,6 +29,8 @@
 
 #include <libusb.h>
 
+#include <libfreenect2/usb/device_transport.h>
+
 namespace libfreenect2
 {
 namespace protocol
@@ -61,39 +63,24 @@ namespace protocol
  *
  * The 2. interface can be enabled/disabled by changing its alternate setting to 1/0
  */
-class UsbControl
+class UsbControl : public ControlRequests
 {
 public:
   UsbControl(libusb_device_handle *handle);
-  virtual ~UsbControl() noexcept;
+  ~UsbControl() noexcept override;
 
-  enum State
-  {
-    Enabled,
-    Disabled
-  };
+  ResultCode getIrMaxIsoPacketSize(int &size) override;
 
-  enum ResultCode
-  {
-    Success,
-    Error
-  };
+  ResultCode setConfiguration() override;
+  ResultCode claimInterfaces() override;
+  ResultCode releaseInterfaces() override;
 
-  ResultCode getIrMaxIsoPacketSize(int &size);
-
-  ResultCode setConfiguration();
-  ResultCode claimInterfaces();
-  ResultCode releaseInterfaces();
-
-  ResultCode setIsochronousDelay();
+  ResultCode setIsochronousDelay() override;
   ResultCode setPowerStateLatencies();
-  ResultCode enablePowerStates();
+  ResultCode enablePowerStates() override;
 
-  // enable/suspend 1. Interface Association
-  ResultCode setVideoTransferFunctionState(State state);
-
-  // enable/disable 2. Interface using alternate setting
-  ResultCode setIrInterfaceState(State state);
+  ResultCode setVideoTransferFunctionState(State state) override;
+  ResultCode setIrInterfaceState(State state) override;
 
 private:
   // constexpr makes them inline: the logger binds them to a reference, which needs a definition

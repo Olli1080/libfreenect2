@@ -33,6 +33,7 @@
 
 #include <libfreenect2/data_callback.h>
 #include <libfreenect2/threading.h>
+#include <libfreenect2/usb/device_transport.h>
 
 namespace libfreenect2
 {
@@ -40,25 +41,25 @@ namespace libfreenect2
 namespace usb
 {
 
-class TransferPool
+class TransferPool : public TransferStream
 {
 public:
   TransferPool(libusb_device_handle *device_handle, unsigned char device_endpoint);
-  virtual ~TransferPool() noexcept;
+  ~TransferPool() noexcept override;
 
-  void deallocate();
+  void deallocate() final;
 
-  void enableSubmission();
+  void enableSubmission() final;
 
-  void disableSubmission();
+  void disableSubmission() final;
 
-  bool enabled() const;
+  bool enabled() const final;
 
-  bool submit();
+  bool submit() final;
 
-  void cancel();
+  void cancel() final;
 
-  void setCallback(DataCallback *callback);
+  void setCallback(DataCallback *callback) final;
 protected:
   std::mutex stopped_mutex;
   struct Transfer
