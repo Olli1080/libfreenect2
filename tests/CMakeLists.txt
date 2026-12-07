@@ -40,6 +40,11 @@ if(LIBFREENECT2_WITH_OPENGL_SUPPORT)
   set_tests_properties(opengl_context_test PROPERTIES TIMEOUT 30)
 endif()
 
+freenect2_add_test_executable(async_processor_test)
+target_link_libraries(async_processor_test PRIVATE freenect2_support) # allocators
+add_test(NAME async_processor_test COMMAND async_processor_test)
+set_tests_properties(async_processor_test PROPERTIES TIMEOUT 60)
+
 freenect2_add_test_executable(registration_test)
 add_test(NAME registration_test COMMAND registration_test)
 set_tests_properties(registration_test PROPERTIES TIMEOUT 60)

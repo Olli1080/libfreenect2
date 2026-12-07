@@ -73,15 +73,10 @@ public:
 
   bool ready() const override
   {
-    // try to aquire lock, if we succeed the background thread is waiting on packet_condition_
-    bool locked = packet_mutex_.try_lock();
-
-    if(locked)
-    {
-      packet_mutex_.unlock();
-    }
-
-    return locked;
+    // The background thread holds the lock while it processes. A free lock alone does not mean it is idle: it may
+    // not have woken up yet for the packet it was just handed.
+    std::unique_lock l(packet_mutex_, std::try_to_lock);
+    return l.owns_lock() && !current_packet_available_;
   }
 
   bool good() const override
@@ -135,27 +130,28 @@ private:
     std::this_thread::set_name(name.c_str());
     std::unique_lock l(packet_mutex_);
 
-    while(!shutdown_)
+    for(;;)
     {
-      packet_condition_.wait(l);
+      // With a predicate: a packet handed over before this thread first waits must not be missed
+      packet_condition_.wait(l, [this] { return shutdown_ || current_packet_available_; });
 
-      if(current_packet_available_)
-      {
-        // invoke process impl
-        if (processor_->good())
-          processor_->process(current_packet_);
-        /*
-         * The stream parser passes the buffer asynchronously to processors so
-         * it can not wait after process() finishes and free the buffer.  In
-         * theory releaseBuffer() should be called as soon as the access to it
-         * is finished, but right now no new allocateBuffer() will be called
-         * before ready() becomes true, so releaseBuffer() in the main loop of
-         * the async processor is OK.
-         */
-        releaseBuffer(current_packet_);
+      if(!current_packet_available_)
+        break; // shutting down, and nothing left to do
 
-        current_packet_available_ = false;
-      }
+      // invoke process impl
+      if (processor_->good())
+        processor_->process(current_packet_);
+      /*
+       * The stream parser passes the buffer asynchronously to processors so
+       * it can not wait after process() finishes and free the buffer.  In
+       * theory releaseBuffer() should be called as soon as the access to it
+       * is finished, but right now no new allocateBuffer() will be called
+       * before ready() becomes true, so releaseBuffer() in the main loop of
+       * the async processor is OK.
+       */
+      releaseBuffer(current_packet_);
+
+      current_packet_available_ = false;
     }
   }
 };
