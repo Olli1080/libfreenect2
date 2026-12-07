@@ -1,5 +1,7 @@
 build
 .audio/
+# Disk of the WSL instance, see tools/wsl/
+.wsl/
 
 # Downloaded/exported YOLOv8 .pt/.onnx weights (see examples/CMakeLists.txt DOWNLOAD_ONNX_MODELS)
 examples/models/

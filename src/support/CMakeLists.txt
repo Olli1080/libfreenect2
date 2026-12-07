@@ -43,6 +43,8 @@ target_include_directories(freenect2_support
 
 target_compile_features(freenect2_support PUBLIC cxx_std_17)
 set_target_properties(freenect2_support PROPERTIES CXX_STANDARD_REQUIRED ON)
+# Static, but linked into shared libraries (the vcpkg toolchain adds -fPIC by itself, other builds do not)
+set_target_properties(freenect2_support PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 target_link_libraries(freenect2_support
   PUBLIC

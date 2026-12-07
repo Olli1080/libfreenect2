@@ -1,4 +1,5 @@
 #include "viewer.h"
+#include <algorithm>
 #include <cstdlib>
 
 

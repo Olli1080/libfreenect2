@@ -58,8 +58,16 @@ target_include_directories(freenect2_audio PUBLIC
 # DoaEstimator (doa.cpp) uses single-precision FFTW3 for GCC-PHAT
 # cross-correlation and delay-and-sum beamforming, matching AudioFrame's
 # native float samples (no double<->float conversion needed).
-find_package(FFTW3f CONFIG REQUIRED)
+# vcpkg ships a CMake config, distribution packages such as Ubuntu's only a pkg-config file.
+find_package(FFTW3f CONFIG QUIET)
+if(TARGET FFTW3::fftw3f)
+  set(fftw3f_target FFTW3::fftw3f)
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(FFTW3F REQUIRED IMPORTED_TARGET fftw3f)
+  set(fftw3f_target PkgConfig::FFTW3F)
+endif()
 
 target_link_libraries(freenect2_audio
-  PRIVATE freenect2_logging freenect2 libusb::libusb-1.0 FFTW3::fftw3f
+  PRIVATE freenect2_logging freenect2 libusb::libusb-1.0 ${fftw3f_target}
 )

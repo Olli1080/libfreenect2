@@ -34,7 +34,8 @@ if(VCPKG_MANIFEST_MODE)
   )
 else()
   target_include_directories(freenect2_opengl PRIVATE ${GLFW3_INCLUDE_DIRS})
+  # OpenGL::GL, not OPENGL_gl_LIBRARY: that variable is empty on GLVND systems
   target_link_libraries(freenect2_opengl
-    PRIVATE ${GLFW3_LIBRARIES} ${OPENGL_gl_LIBRARY}
+    PRIVATE ${GLFW3_LIBRARIES} OpenGL::GL
   )
 endif()
