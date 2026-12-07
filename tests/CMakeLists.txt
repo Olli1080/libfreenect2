@@ -10,11 +10,17 @@ endfunction()
 freenect2_add_test_executable(pipeline_swap_test)
 add_test(NAME pipeline_swap_test COMMAND pipeline_swap_test)
 
-# The library does not export the device control, the test compiles it itself
+# The library does not export the device control and search, these tests compile them themselves
 freenect2_add_test_executable(device_test)
 target_sources(device_test PRIVATE ${PROJECT_SOURCE_DIR}/src/device_impl.cpp)
-add_test(NAME device_test COMMAND device_test)
-set_tests_properties(device_test PROPERTIES TIMEOUT 60)
+freenect2_add_test_executable(context_test)
+target_sources(context_test PRIVATE
+  ${PROJECT_SOURCE_DIR}/src/context_impl.cpp
+  ${PROJECT_SOURCE_DIR}/src/device_impl.cpp)
+foreach(name device_test context_test)
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES TIMEOUT 60)
+endforeach()
 
 # One process per case: a broken replay device crashes or hangs rather than fails
 freenect2_add_test_executable(replay_test)

@@ -73,7 +73,7 @@ public:
   TransferStream &irStream() override;
   void allocateTransfers(const TransferSizes &sizes) override;
   void close() override;
-  bool isSameDevice(libusb_device *other) const override;
+  bool isAt(const BusAddress &address) const override;
   void *usbContext() const override;
   void *usbDeviceHandle() const override;
 

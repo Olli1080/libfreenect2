@@ -32,7 +32,6 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
-#include <libusb.h>
 #include <limits>
 #include <cmath>
 #include <cstdlib>
@@ -43,11 +42,10 @@
 #include <libfreenect2/libfreenect2.hpp>
 #include <libfreenect2/pipeline_factory.h>
 
-#include <libfreenect2/usb/event_loop.h>
-#include <libfreenect2/usb/usb_device_transport.h>
+#include <libfreenect2/context_impl.h>
+#include <libfreenect2/usb/libusb_bus.h>
 #include <libfreenect2/depth_packet_processor.h>
 #include <libfreenect2/rgb_packet_processor.h>
-#include <libfreenect2/device_impl.h>
 #include <libfreenect2/ir_camera_tables.h>
 #include <libfreenect2/logging.h>
 #include <libfreenect2/threading.h>
@@ -56,23 +54,6 @@
 namespace libfreenect2
 {
 using namespace libfreenect2;
-using namespace libfreenect2::usb;
-
-static std::string writeLibusbError(int result)
-{
-  return std::string(libusb_error_name(result)) + " " + libusb_strerror((libusb_error)result);
-}
-
-struct LibusbContextDeleter
-{
-  bool managed;
-
-  void operator()(libusb_context *ctx) const
-  {
-    if (managed && ctx != nullptr)
-      libusb_exit(ctx);
-  }
-};
 
 class Freenect2ReplayDevice : public Freenect2Device
 {
@@ -137,238 +118,6 @@ private:
 
   Freenect2Device::IrCameraParams ir_camera_params_;
   Freenect2Device::ColorCameraParams rgb_camera_params_;
-};
-
-static std::string printBusAndDevice(libusb_device *dev, int status = 0)
-{
-  std::string out = "@" + std::to_string(int(libusb_get_bus_number(dev))) + ":" + std::to_string(int(libusb_get_device_address(dev)));
-  if (status)
-    out += " " + writeLibusbError(status);
-  return out;
-}
-
-/** Freenect2 device storage and control. */
-class Freenect2Impl
-{
-private:
-  bool managed_usb_context_;
-  std::unique_ptr<libusb_context, LibusbContextDeleter> usb_context_;
-  EventLoop usb_event_loop_;
-public:
-  struct UsbDeviceWithSerial
-  {
-    std::unique_ptr<libusb_device, LibusbDeviceDeleter> dev;
-    std::string serial;
-  };
-  typedef std::vector<UsbDeviceWithSerial> UsbDeviceVector;
-  typedef std::vector<Freenect2DeviceImpl *> DeviceVector;
-
-  bool has_device_enumeration_;
-  UsbDeviceVector enumerated_devices_;
-  DeviceVector devices_;
-
-  bool initialized;
-
-  libusb_context *getUsbContext() const { return usb_context_.get(); }
-
-  Freenect2Impl(void *usb_context) :
-    managed_usb_context_(usb_context == nullptr),
-    usb_context_(reinterpret_cast<libusb_context *>(usb_context), LibusbContextDeleter{usb_context == nullptr}),
-    has_device_enumeration_(false),
-    initialized(false)
-  {
-#ifdef __linux__
-    if (libusb_get_version()->nano < 10952)
-    {
-      LOG_ERROR("Your libusb does not support large iso buffer!");
-      return;
-    }
-#endif
-
-    if(managed_usb_context_)
-    {
-      libusb_context *ctx = nullptr;
-      int r = libusb_init(&ctx);
-      if(r != 0)
-      {
-        LOG_ERROR("failed to create usb context: {}", writeLibusbError(r));
-        return;
-      }
-
-      usb_context_ = std::unique_ptr<libusb_context, LibusbContextDeleter>(ctx, LibusbContextDeleter{true});
-
-#if defined(_WIN32) || defined (__WIN32__) || defined(__WINDOWS__)
-      (void)libusb_set_option(usb_context_.get(), LIBUSB_OPTION_USE_USBDK);
-#endif
-    }
-
-    usb_event_loop_.start(usb_context_.get());
-    initialized = true;
-  }
-
-  ~Freenect2Impl() noexcept
-  {
-    if (!initialized)
-      return;
-
-    clearDevices();
-    clearDeviceEnumeration();
-
-    usb_event_loop_.stop();
-  }
-
-  void addDevice(Freenect2DeviceImpl *device)
-  {
-    if (!initialized)
-      return;
-
-    devices_.emplace_back(device);
-  }
-
-  void removeDevice(Freenect2DeviceImpl *device)
-  {
-    if (!initialized)
-      return;
-
-    auto it = std::find(devices_.begin(), devices_.end(), device);
-
-    if(it != devices_.end())
-    {
-      devices_.erase(it);
-    }
-    else
-    {
-      LOG_WARNING("tried to remove device, which is not in the internal device list!");
-    }
-  }
-
-  bool tryGetDevice(libusb_device *usb_device, Freenect2DeviceImpl **device)
-  {
-    if (!initialized)
-      return false;
-
-    for(auto dev : devices_)
-    {
-      if(dev->isSameUsbDevice(usb_device))
-      {
-        *device = dev;
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  void clearDevices()
-  {
-    if (!initialized)
-      return;
-
-    DeviceVector devices(devices_.begin(), devices_.end());
-
-    for(auto dev : devices)
-    {
-      delete dev;
-    }
-
-    if(!devices_.empty())
-    {
-            LOG_WARNING("after deleting all devices the internal device list should be empty!");
-    }
-  }
-
-  void clearDeviceEnumeration()
-  {
-    if (!initialized)
-      return;
-
-    // enumerated device refs are released by the unique_ptr members, this should not affect opened devices
-    enumerated_devices_.clear();
-    has_device_enumeration_ = false;
-  }
-
-  void enumerateDevices()
-  {
-    if (!initialized)
-      return;
-
-    LOG_INFO("enumerating devices...");
-    libusb_device **device_list;
-    int num_devices = libusb_get_device_list(usb_context_.get(), &device_list);
-
-    LOG_INFO("{} usb devices connected", num_devices);
-
-    for(int idx = 0; idx < num_devices; ++idx)
-    {
-      libusb_device *dev = device_list[idx];
-      libusb_device_descriptor dev_desc;
-
-      int r = libusb_get_device_descriptor(dev, &dev_desc); // this is always successful
-
-      if(dev_desc.idVendor == Freenect2Device::VendorId && (dev_desc.idProduct == Freenect2Device::ProductId || dev_desc.idProduct == Freenect2Device::ProductIdPreview))
-      {
-        Freenect2DeviceImpl *freenect2_dev;
-
-        // prevent error if device is already open
-        if(tryGetDevice(dev, &freenect2_dev))
-        {
-          UsbDeviceWithSerial dev_with_serial;
-          dev_with_serial.dev.reset(dev);
-          dev_with_serial.serial = freenect2_dev->getSerialNumber();
-
-          enumerated_devices_.emplace_back(std::move(dev_with_serial));
-          continue;
-        }
-
-        libusb_device_handle *dev_handle;
-        r = libusb_open(dev, &dev_handle);
-
-        if(r == LIBUSB_SUCCESS)
-        {
-          unsigned char buffer[1024];
-          r = libusb_get_string_descriptor_ascii(dev_handle, dev_desc.iSerialNumber, buffer, sizeof(buffer));
-          // keep the ref until determined not kinect
-          std::unique_ptr<libusb_device, LibusbDeviceDeleter> dev_ref(dev);
-          libusb_close(dev_handle);
-
-          if(r > LIBUSB_SUCCESS)
-          {
-              UsbDeviceWithSerial dev_with_serial;
-              dev_with_serial.dev = std::move(dev_ref);
-              dev_with_serial.serial = std::string(reinterpret_cast<char *>(buffer), size_t(r));
-              LOG_INFO("found valid Kinect v2 {} with serial {}", printBusAndDevice(dev), dev_with_serial.serial);
-            // valid Kinect v2
-            enumerated_devices_.push_back(std::move(dev_with_serial));
-          }
-          else
-          {
-                          LOG_ERROR("failed to get serial number of Kinect v2: {}", printBusAndDevice(dev, r));
-          }
-          continue;
-        }
-                  LOG_ERROR("failed to open Kinect v2: {}", printBusAndDevice(dev, r));
-      }
-      libusb_unref_device(dev);
-    }
-
-    libusb_free_device_list(device_list, 0);
-    has_device_enumeration_ = true;
-
-        LOG_INFO("found {} devices", enumerated_devices_.size());
-  }
-
-  int getNumDevices()
-  {
-    if (!initialized)
-      return 0;
-
-    if(!has_device_enumeration_)
-      enumerateDevices();
-    
-    return enumerated_devices_.size();
-  }
-
-  Freenect2Device *openDevice(int idx, std::unique_ptr<const PacketPipeline> factory, bool attempting_reset);
 };
 
 class Freenect2ReplayImpl
@@ -445,7 +194,8 @@ std::unique_ptr<const PacketPipeline> createDefaultPacketPipeline()
 }
 
 Freenect2::Freenect2(void *usb_context) :
-    impl_(std::make_unique<Freenect2Impl>(usb_context))
+    impl_(std::make_unique<Freenect2Impl>(std::make_unique<usb::LibusbBus>(usb_context),
+                                          ResetCoordination{claimDeviceResetResponsibility, deviceResetComplete}))
 {
 }
 
@@ -461,12 +211,7 @@ int Freenect2::enumerateDevices()
 
 std::string Freenect2::getDeviceSerialNumber(int idx)
 {
-  if (!impl_->initialized)
-    return {};
-  if (idx >= impl_->getNumDevices() || idx < 0)
-    return {};
-
-  return impl_->enumerated_devices_[idx].serial;
+  return impl_->getDeviceSerialNumber(idx);
 }
 
 std::string Freenect2::getDefaultDeviceSerialNumber()
@@ -476,163 +221,22 @@ std::string Freenect2::getDefaultDeviceSerialNumber()
 
 Freenect2Device *Freenect2::openDevice(int idx)
 {
-  return impl_->openDevice(idx, createDefaultPacketPipeline(), true);
+  return impl_->openDevice(idx, createDefaultPacketPipeline());
 }
 
 Freenect2Device *Freenect2::openDevice(int idx, const PacketPipeline *pipeline)
 {
-  return impl_->openDevice(idx, std::unique_ptr<const PacketPipeline>(pipeline), true);
-}
-
-Freenect2Device *Freenect2Impl::openDevice(int idx, std::unique_ptr<const PacketPipeline> pipeline, bool attempting_reset)
-{
-  int num_devices = getNumDevices();
-  Freenect2DeviceImpl *device = nullptr;
-
-  if(idx >= num_devices)
-  {
-    LOG_ERROR("requested device {} is not connected!", idx);
-
-    return device;
-  }
-
-  Freenect2Impl::UsbDeviceWithSerial &dev = enumerated_devices_[idx];
-  libusb_device_handle *dev_handle = nullptr;
-
-  if(tryGetDevice(dev.dev.get(), &device))
-  {
-    LOG_WARNING("device {} is already be open!", printBusAndDevice(dev.dev.get()));
-
-    return device;
-  }
-
-  int r = LIBUSB_ERROR_OTHER;
-  for (int i = 0; i < 10; i++)
-  {
-    r = libusb_open(dev.dev.get(), &dev_handle);
-    if(r == LIBUSB_SUCCESS)
-      break;
-    
-    LOG_INFO("device unavailable right now, retrying");
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }
-
-  if(r != LIBUSB_SUCCESS)
-  {
-    LOG_ERROR("failed to open Kinect v2: {}", printBusAndDevice(dev.dev.get(), r));
-
-    return device;
-  }
-
-  std::unique_ptr<libusb_device_handle, LibusbHandleDeleter> dev_handle_ptr(dev_handle);
-
-  // LIBFREENECT2_NO_RESET=1 leaves the USB reset out, for transports that cannot carry it (USB/IP: the reset is only
-  // emulated on the client side and the Kinect then no longer answers commands)
-  if(attempting_reset && std::getenv("LIBFREENECT2_NO_RESET") != nullptr)
-  {
-    LOG_INFO("LIBFREENECT2_NO_RESET is set, not resetting the device");
-    attempting_reset = false;
-  }
-
-  if(attempting_reset)
-  {
-    // A libusb_reset_device() call is a real USB port-level reset, affecting
-    // the whole composite device -- if freenect2_audio has already opened
-    // and claimed the mic array's interfaces in this process, resetting
-    // again here would break that session (see device_reset_coordination.h
-    // for the full story). claimDeviceResetResponsibility() ensures only
-    // one of core/audio actually performs the reset per process; if audio
-    // got there first, we skip our own reset and proceed straight to
-    // opening, since the device has already been reset for us.
-    if(claimDeviceResetResponsibility())
-    {
-      r = libusb_reset_device(dev_handle_ptr.get());
-      deviceResetComplete();
-    }
-    else
-    {
-      r = LIBUSB_SUCCESS;
-    }
-
-    if(r == LIBUSB_ERROR_NOT_FOUND)
-    {
-      // From libusb documentation:
-      // "If the reset fails, the descriptors change, or the previous state
-      // cannot be restored, the device will appear to be disconnected and
-      // reconnected. This means that the device handle is no longer valid (you
-      // should close it) and rediscover the device. A return code of
-      // LIBUSB_ERROR_NOT_FOUND indicates when this is the case."
-
-      // be a good citizen
-      dev_handle_ptr.reset();
-
-      // HACK: wait for the planets to align... (When the reset fails it may
-      // take a short while for the device to show up on the bus again. In the
-      // absence of hotplug support, we just wait a little. If this code path
-      // is followed there will already be a delay opening the device fully so
-      // adding a little more is tolerable.)
-      std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-
-      // reenumerate devices
-      LOG_INFO("re-enumerating devices after reset");
-      clearDeviceEnumeration();
-      enumerateDevices();
-
-      // re-open without reset
-      return openDevice(idx, std::move(pipeline), false);
-    }
-    else if(r != LIBUSB_SUCCESS)
-    {
-      LOG_ERROR("failed to reset Kinect v2: {}", printBusAndDevice(dev.dev.get(), r));
-
-      return device;
-    }
-  }
-
-  // the device owns its own device ref, independent of the enumeration list
-  libusb_ref_device(dev.dev.get());
-  auto transport = std::make_unique<UsbDeviceTransport>(usb_context_.get(), dev.dev.get(), dev_handle_ptr.release());
-  device = new Freenect2DeviceImpl(std::move(transport), std::move(pipeline), dev.serial,
-                                   [this](Freenect2DeviceImpl *closed) { removeDevice(closed); });
-  addDevice(device);
-
-  if(!device->open())
-  {
-    delete device;
-    device = nullptr;
-
-    LOG_ERROR("failed to open Kinect v2: {}", printBusAndDevice(dev.dev.get()));
-  }
-
-  return device;
+  return impl_->openDevice(idx, std::unique_ptr<const PacketPipeline>(pipeline));
 }
 
 Freenect2Device *Freenect2::openDevice(const std::string &serial)
 {
-  std::unique_ptr<const PacketPipeline> pipeline = createDefaultPacketPipeline();
-
-  int num_devices = impl_->getNumDevices();
-  for(int idx = 0; idx < num_devices; ++idx)
-  {
-    if(impl_->enumerated_devices_[idx].serial == serial)
-      return impl_->openDevice(idx, std::move(pipeline), true);
-  }
-
-  return nullptr;
+  return impl_->openDevice(serial, createDefaultPacketPipeline());
 }
 
 Freenect2Device *Freenect2::openDevice(const std::string &serial, const PacketPipeline *pipeline)
 {
-  std::unique_ptr<const PacketPipeline> p(pipeline);
-
-  int num_devices = impl_->getNumDevices();
-  for(int idx = 0; idx < num_devices; ++idx)
-  {
-    if(impl_->enumerated_devices_[idx].serial == serial)
-      return impl_->openDevice(idx, std::move(p), true);
-  }
-
-  return nullptr;
+  return impl_->openDevice(serial, std::unique_ptr<const PacketPipeline>(pipeline));
 }
 
 Freenect2Device *Freenect2::openDefaultDevice()

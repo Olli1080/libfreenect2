@@ -78,13 +78,10 @@ void UsbDeviceTransport::close()
   device_.reset();
 }
 
-bool UsbDeviceTransport::isSameDevice(libusb_device *other) const
+bool UsbDeviceTransport::isAt(const BusAddress &address) const
 {
-  if (device_ == nullptr)
-    return false;
-
-  return libusb_get_bus_number(device_.get()) == libusb_get_bus_number(other)
-      && libusb_get_device_address(device_.get()) == libusb_get_device_address(other);
+  return device_ != nullptr && libusb_get_bus_number(device_.get()) == address.bus
+      && libusb_get_device_address(device_.get()) == address.device;
 }
 
 void *UsbDeviceTransport::usbContext() const

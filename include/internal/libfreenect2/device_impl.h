@@ -75,11 +75,14 @@ private:
   Freenect2Device::Config depth_config_;
   FrameListener *ir_and_depth_listener_;
   std::vector<unsigned char> p0_tables_;
+
+  /** Send a command that changes or reads a setting, unless the device is closed. */
+  bool sendSetting(const protocol::CommandBase &command, protocol::CommandChannel::Result &result);
 public:
   Freenect2DeviceImpl(std::unique_ptr<usb::DeviceTransport> transport, std::unique_ptr<const PacketPipeline> pipeline, const std::string &serial, DestroyedCallback on_destroyed = nullptr);
   ~Freenect2DeviceImpl() override;
 
-  bool isSameUsbDevice(libusb_device* other);
+  bool isAt(const usb::BusAddress &address) const;
 
   std::string getSerialNumber() override;
   std::string getFirmwareVersion() override;

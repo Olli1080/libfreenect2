@@ -74,9 +74,9 @@ int Freenect2DeviceImpl::nextCommandSeq()
   return command_seq_++;
 }
 
-bool Freenect2DeviceImpl::isSameUsbDevice(libusb_device* other)
+bool Freenect2DeviceImpl::isAt(const usb::BusAddress &address) const
 {
-  return state_ != Closed && transport_->isSameDevice(other);
+  return state_ != Closed && transport_->isAt(address);
 }
 
 std::string Freenect2DeviceImpl::getSerialNumber()
@@ -219,47 +219,59 @@ void Freenect2DeviceImpl::setIrAndDepthFrameListener(libfreenect2::FrameListener
     pipeline_->getDepthPacketProcessor()->setFrameListener(ir_frame_listener);
 }
 
+bool Freenect2DeviceImpl::sendSetting(const CommandBase &command, CommandChannel::Result &result)
+{
+  // close() has released the libusb handle
+  if (state_ == Closed)
+  {
+    LOG_WARNING("the device is closed, ignoring a setting");
+    return false;
+  }
+  return transport_->commands().execute(command, result);
+}
+
 void Freenect2DeviceImpl::setColorAutoExposure(float exposure_compensation)
 {
   CommandChannel::Result result;
-  transport_->commands().execute(ColorSettingCommand(COLOR_SETTING_SET_ACS, 0u), result);
-  transport_->commands().execute(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 0u), result);  // 0 == Fully auto
-  transport_->commands().execute(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_COMPENSATION, exposure_compensation), result);
+  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_ACS, 0u), result);
+  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 0u), result);  // 0 == Fully auto
+  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_COMPENSATION, exposure_compensation), result);
 }
 
 void Freenect2DeviceImpl::setColorSemiAutoExposure(float pseudo_exposure_time_ms)
 {
   CommandChannel::Result result;
-  transport_->commands().execute(ColorSettingCommand(COLOR_SETTING_SET_ACS, 0u), result);
-  transport_->commands().execute(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 3u), result);  // 3 == Semi-auto
-  transport_->commands().execute(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_TIME_MS, pseudo_exposure_time_ms), result);
+  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_ACS, 0u), result);
+  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 3u), result);  // 3 == Semi-auto
+  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_TIME_MS, pseudo_exposure_time_ms), result);
 }
 
 void Freenect2DeviceImpl::setColorManualExposure(float integration_time_ms, float analog_gain)
 {
   CommandChannel::Result result;
-  transport_->commands().execute(ColorSettingCommand(COLOR_SETTING_SET_ACS, 0u), result);
-  transport_->commands().execute(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 4u), result);  // 4 == Fully manual
-  transport_->commands().execute(ColorSettingCommand(COLOR_SETTING_SET_INTEGRATION_TIME, integration_time_ms), result);
-  transport_->commands().execute(ColorSettingCommand(COLOR_SETTING_SET_ANALOG_GAIN, analog_gain), result);
+  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_ACS, 0u), result);
+  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_EXPOSURE_MODE, 4u), result);  // 4 == Fully manual
+  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_INTEGRATION_TIME, integration_time_ms), result);
+  sendSetting(ColorSettingCommand(COLOR_SETTING_SET_ANALOG_GAIN, analog_gain), result);
 }
 
 void Freenect2DeviceImpl::setColorSetting(ColorSettingCommandType cmd, uint32_t value)
 {
   CommandChannel::Result result;
-  transport_->commands().execute(ColorSettingCommand(cmd, value), result);
+  sendSetting(ColorSettingCommand(cmd, value), result);
 }
 
 void Freenect2DeviceImpl::setColorSetting(ColorSettingCommandType cmd, float value)
 {
   CommandChannel::Result result;
-  transport_->commands().execute(ColorSettingCommand(cmd, value), result);
+  sendSetting(ColorSettingCommand(cmd, value), result);
 }
 
 uint32_t Freenect2DeviceImpl::getColorSetting(ColorSettingCommandType cmd)
 {
   CommandChannel::Result result;
-  transport_->commands().execute(ColorSettingCommand(cmd), result);
+  if (!sendSetting(ColorSettingCommand(cmd), result) && state_ == Closed)
+    return 0u;
   if (result.size() < sizeof(ColorSettingResponse))
   {
     LOG_WARNING("failed to get color setting, response size {} too small, expected {}", result.size(), sizeof(ColorSettingResponse));
@@ -280,7 +292,7 @@ float Freenect2DeviceImpl::getColorSettingFloat(ColorSettingCommandType cmd)
 void Freenect2DeviceImpl::setLedStatus(LedSettings led)
 {
   CommandChannel::Result result;
-  transport_->commands().execute(LedSettingCommand(led), result);
+  sendSetting(LedSettingCommand(led), result);
 }
 
 bool Freenect2DeviceImpl::open()

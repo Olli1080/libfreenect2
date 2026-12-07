@@ -37,6 +37,7 @@ LOCAL_C_INCLUDES += \
 LOCAL_SRC_FILES := \
   $(LIBFREENECT2_SRC)/allocator.cpp \
   $(LIBFREENECT2_SRC)/command_transaction.cpp \
+  $(LIBFREENECT2_SRC)/context_impl.cpp \
   $(LIBFREENECT2_SRC)/cpu_depth_packet_processor.cpp \
   $(LIBFREENECT2_SRC)/depth_packet_processor.cpp \
   $(LIBFREENECT2_SRC)/depth_packet_stream_parser.cpp \
@@ -45,6 +46,7 @@ LOCAL_SRC_FILES := \
   $(LIBFREENECT2_SRC)/frame.cpp \
   $(LIBFREENECT2_SRC)/frame_listener_impl.cpp \
   $(LIBFREENECT2_SRC)/libfreenect2.cpp \
+  $(LIBFREENECT2_SRC)/libusb_bus.cpp \
   $(LIBFREENECT2_SRC)/logging.cpp \
   $(LIBFREENECT2_SRC)/packet_pipeline.cpp \
   $(LIBFREENECT2_SRC)/registration.cpp \

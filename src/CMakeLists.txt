@@ -61,6 +61,8 @@ target_sources(freenect2
     packet_pipeline_registry.cpp
     usb_device_transport.cpp
     device_impl.cpp
+    libusb_bus.cpp
+    context_impl.cpp
     libfreenect2.cpp
   PUBLIC FILE_SET HEADERS
   BASE_DIRS ${PROJECT_SOURCE_DIR}/include
@@ -87,7 +89,10 @@ target_sources(freenect2
     ${PROJECT_SOURCE_DIR}/include/internal/libfreenect2/usb/transfer_pool.h
     ${PROJECT_SOURCE_DIR}/include/internal/libfreenect2/usb/device_transport.h
     ${PROJECT_SOURCE_DIR}/include/internal/libfreenect2/usb/usb_device_transport.h
+    ${PROJECT_SOURCE_DIR}/include/internal/libfreenect2/usb/device_bus.h
+    ${PROJECT_SOURCE_DIR}/include/internal/libfreenect2/usb/libusb_bus.h
     ${PROJECT_SOURCE_DIR}/include/internal/libfreenect2/device_impl.h
+    ${PROJECT_SOURCE_DIR}/include/internal/libfreenect2/context_impl.h
     ${PROJECT_SOURCE_DIR}/include/internal/libfreenect2/ir_camera_tables.h
     ${PROJECT_SOURCE_DIR}/include/internal/libfreenect2/depth_packet_stream_parser.h
     ${PROJECT_SOURCE_DIR}/include/internal/libfreenect2/rgb_packet_stream_parser.h

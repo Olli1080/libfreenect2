@@ -33,12 +33,11 @@
 #ifndef DEVICE_TRANSPORT_H_
 #define DEVICE_TRANSPORT_H_
 
+#include <cstdint>
 #include <vector>
 
 #include <libfreenect2/data_callback.h>
 #include <libfreenect2/protocol/command.h>
-
-struct libusb_device;
 
 namespace libfreenect2
 {
@@ -95,6 +94,13 @@ public:
 namespace usb
 {
 
+/** Where a device sits on the bus. */
+struct BusAddress
+{
+  uint8_t bus;
+  uint8_t device;
+};
+
 /** One incoming stream of USB transfers. */
 class TransferStream
 {
@@ -135,8 +141,8 @@ public:
   /** Close the connection to the device. */
   virtual void close() = 0;
 
-  /** Whether `other` is the physical device this connection goes to. False once closed. */
-  virtual bool isSameDevice(libusb_device *other) const = 0;
+  /** Whether this connection goes to the device at `address`. False once closed. */
+  virtual bool isAt(const BusAddress &address) const = 0;
 
   /** libusb_context*, see Freenect2Device::getUsbContext(). */
   virtual void *usbContext() const = 0;
