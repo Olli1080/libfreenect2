@@ -51,7 +51,7 @@ add_test(NAME registration_test COMMAND registration_test)
 set_tests_properties(registration_test PROPERTIES TIMEOUT 60)
 
 if(LIBFREENECT2_WITH_AUDIO_SUPPORT)
-  foreach(name audio_doa_test audio_ring_buffer_test)
+  foreach(name audio_doa_test audio_ring_buffer_test audio_listener_test)
     freenect2_add_test_executable(${name})
     target_link_libraries(${name} PRIVATE freenect2_audio)
     add_test(NAME ${name} COMMAND ${name})

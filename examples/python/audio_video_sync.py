@@ -8,11 +8,9 @@ an AudioRingBuffer for the audio captured around that same instant.
 
 One behavioral difference, forced by pyfreenect2's v1 scope (see
 README.md#python-bindings): the C++ version's RingBufferFeeder is a push
-AudioFrameListener callback, so every captured buffer reaches the ring
-buffer. pyfreenect2 only exposes the polling SyncAudioListener, so this
-instead runs a tight background poll thread pushing whatever's newest into
-the AudioRingBuffer -- it can drop a buffer under load in a way the C++
-original structurally cannot (same tradeoff as pointcloud_audio.py).
+AudioFrameListener callback. pyfreenect2 only exposes the polling
+SyncAudioListener, so a background thread moves the queued buffers into the
+AudioRingBuffer, which therefore lags a few milliseconds behind.
 
 Usage:
     python audio_video_sync.py [--pythonpath <dir>] [--duration <seconds>]
@@ -78,11 +76,9 @@ def main(argv: list[str]) -> int:
 
     def audio_poll_loop():
         while not stop_event.is_set():
-            frame = audio_listener.get_latest_frame()
-            if frame is not None:
+            for frame in audio_listener.get_new_frames():
                 ring.push(frame)
-            else:
-                time.sleep(0.001)
+            time.sleep(0.005)
 
     audio_thread = threading.Thread(target=audio_poll_loop, daemon=True)
     if audio_running:

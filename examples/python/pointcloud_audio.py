@@ -16,14 +16,11 @@ Ported 1:1 from PCLPointCloudAudio.cpp:
 
 One deliberate behavioral difference, forced by pyfreenect2's v1 scope (see
 README.md#python-bindings): the C++ version feeds every audio buffer into
-DoaEstimator via a push callback (AudioFrameListener), so it never drops a
-buffer. pyfreenect2 only exposes the polling SyncAudioListener (latest-frame-
-wins), so this script instead runs a tight background polling thread calling
-add_samples() on whatever's newest -- DoaEstimator.addSamples()/estimate*()
+DoaEstimator from a push callback (AudioFrameListener). pyfreenect2 only
+exposes the polling SyncAudioListener, so a background thread hands the
+queued buffers to add_samples() -- DoaEstimator.addSamples()/estimate*()
 are documented as safe to call from different threads for exactly this
-producer/consumer split, so this is a legitimate use of the binding, but it
-can still drop an audio buffer if the poll loses a race with the next one
-arriving (unlike the C++ version, which structurally cannot).
+producer/consumer split.
 
 Usage:
     python pointcloud_audio.py [--pythonpath <dir>] [--stride N]
@@ -203,14 +200,12 @@ def main(argv: list[str]) -> int:
     latest = {"points": [], "gcc": None, "beam": None, "status": "starting..."}
 
     def audio_poll_loop():
-        # See module docstring: this is the "several tight polls per audio
-        # buffer" substitute for the C++ version's lossless push callback.
+        # See module docstring: the substitute for the C++ version's push
+        # callback.
         while not stop_event.is_set():
-            frame = audio_listener.get_latest_frame()
-            if frame is not None:
+            for frame in audio_listener.get_new_frames():
                 doa.add_samples(frame)
-            else:
-                time.sleep(0.001)
+            time.sleep(0.005)
 
     def video_loop():
         while not stop_event.is_set():

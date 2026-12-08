@@ -73,12 +73,17 @@ void bindAudio(py::module_ &m)
       "SyncAudioListener instead.");
 
   py::class_<SyncAudioListener, AudioFrameListener>(m, "SyncAudioListener")
-    .def(py::init<>())
+    .def(py::init<double>(), py::arg("buffer_seconds") = 5.0,
+         "buffer_seconds: how much audio is kept until it is collected; "
+         "older audio is dropped.")
+    .def("get_new_frames", &SyncAudioListener::getNewFrames,
+         "Returns every AudioFrame captured since the last call, oldest "
+         "first. Use this wherever the audio has to be complete, such as "
+         "for DoaEstimator or AudioRingBuffer.")
     .def("get_latest_frame", &SyncAudioListener::getLatestFrame,
          "Returns the most recently captured AudioFrame, or None if no new "
-         "frame has arrived since the last call. Overwrite-on-arrival, not "
-         "a queue -- frames are dropped, not buffered, if not polled often "
-         "enough.");
+         "frame has arrived since the last call, and discards the others. "
+         "Frames last about a millisecond: only for level meters and the like.");
 
   py::class_<AudioCapture>(m, "AudioCapture")
     .def(py::init<>(),

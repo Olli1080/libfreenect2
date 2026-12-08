@@ -6,10 +6,8 @@ peak amplitude for each captured audio buffer until stopped.
 
 One behavioral difference, forced by pyfreenect2's v1 scope (see
 README.md#python-bindings): the C++ version's PrintingListener is a push
-AudioFrameListener callback and never misses a buffer. pyfreenect2 only
-exposes the polling SyncAudioListener (latest-frame-wins), so this prints
-whatever's newest each time the tight poll loop catches up -- it can skip a
-buffer under load in a way the C++ original structurally cannot.
+AudioFrameListener callback. pyfreenect2 only exposes the polling
+SyncAudioListener, so this collects the buffers queued since the last call.
 
 Usage:
     python audio_capture.py [--pythonpath <dir>] [--duration <seconds>]
@@ -50,16 +48,17 @@ def main(argv: list[str]) -> int:
     start = time.monotonic()
     try:
         while args.duration is None or (time.monotonic() - start) < args.duration:
-            frame = listener.get_latest_frame()
-            if frame is None:
+            frames = listener.get_new_frames()
+            if not frames:
                 time.sleep(0.01)
                 continue
-            # AudioFrame exposes its samples via the buffer protocol (see
-            # bind_audio.cpp), not a `.samples` attribute -- np.asarray(frame)
-            # gives a (frame_count, channels) float32 view.
-            peak = float(np.max(np.abs(np.asarray(frame)))) if frame.frame_count else 0.0
-            print(f"t={frame.timestamp_us} us  frames={frame.frame_count}  "
-                  f"ch={frame.channels}  rate={frame.sample_rate}  peak={peak:.4f}")
+            for frame in frames:
+                # AudioFrame exposes its samples via the buffer protocol (see
+                # bind_audio.cpp), not a `.samples` attribute -- np.asarray(frame)
+                # gives a (frame_count, channels) float32 view.
+                peak = float(np.max(np.abs(np.asarray(frame)))) if frame.frame_count else 0.0
+                print(f"t={frame.timestamp_us} us  frames={frame.frame_count}  "
+                      f"ch={frame.channels}  rate={frame.sample_rate}  peak={peak:.4f}")
     except KeyboardInterrupt:
         pass
     finally:
