@@ -101,6 +101,7 @@ const int kMaxPacketSize = 256; // wMaxPacketSize on endpoint 0x85, confirmed vi
 const int kPacketsPerTransfer = 8;
 const int kNumTransfers = 8;
 const unsigned int kEventLoopTimeoutMs = 100; // matches core libfreenect2's own usb::EventLoop.
+const std::chrono::seconds kStopTimeout(3);    // transfers time out after 1 s
 } // namespace
 
 uint64_t nowMicroseconds()
@@ -122,7 +123,7 @@ AudioCaptureImpl::AudioCaptureImpl() :
   ctx_(nullptr),
   handle_(nullptr),
   shutdown_(false),
-  pending_cancellations_(0),
+  transfers_in_flight_(0),
   listener_(nullptr),
   packets_ok_(0),
   packets_failed_(0),
@@ -150,7 +151,7 @@ AudioCaptureImpl::AudioCaptureImpl(Freenect2Device *device) :
   ctx_(nullptr),
   handle_(nullptr),
   shutdown_(false),
-  pending_cancellations_(0),
+  transfers_in_flight_(0),
   listener_(nullptr),
   packets_ok_(0),
   packets_failed_(0),
@@ -231,15 +232,20 @@ bool AudioCaptureImpl::start(AudioFrameListener *listener)
     // against the Kinect SDK's own driver binding on this interface.
     (void)libusb_set_option(ctx_, LIBUSB_OPTION_USE_USBDK);
 
-    libusb_device *device = nullptr;
-    if (!findDevice(&device))
+    // A Kinect leaves the bus for a moment when it is closed, so one that was
+    // just stopped needs a few attempts, as in core's openDevice()
+    int r = LIBUSB_ERROR_NO_DEVICE;
+    for (int attempt = 0; attempt < 10 && r != LIBUSB_SUCCESS; attempt++)
     {
-      LOG_ERROR("Kinect v2 mic array disappeared before audio capture could start");
-      return false;
-    }
+      if (attempt > 0)
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
-    int r = libusb_open(device, &handle_);
-    libusb_unref_device(device);
+      libusb_device *device = nullptr;
+      if (!findDevice(&device))
+        continue;
+      r = libusb_open(device, &handle_);
+      libusb_unref_device(device);
+    }
     if (r != LIBUSB_SUCCESS)
     {
       LOG_ERROR("failed to open Kinect v2 audio interface: {}", libusb_error_name(r));
@@ -348,7 +354,7 @@ bool AudioCaptureImpl::start(AudioFrameListener *listener)
   sample_rate_ = kSampleRate;
   partial_frame_.clear();
   shutdown_ = false;
-  pending_cancellations_ = 0;
+  transfers_in_flight_ = 0;
 
   int buf_len = kMaxPacketSize * kPacketsPerTransfer;
   transfers_.reserve(kNumTransfers);
@@ -364,9 +370,13 @@ bool AudioCaptureImpl::start(AudioFrameListener *listener)
     transfer_buffers_.push_back(buffer);
     transfers_.push_back(transfer);
 
+    transfers_in_flight_++; // before submitting: on a shared session it may return right away
     r = libusb_submit_transfer(transfer);
     if (r != LIBUSB_SUCCESS)
+    {
+      transfers_in_flight_--;
       LOG_ERROR("failed to submit audio isochronous transfer {}: {}", i, libusb_error_name(r));
+    }
   }
 
   event_thread_ = std::thread(&AudioCaptureImpl::eventLoopMain, this);
@@ -382,30 +392,10 @@ void AudioCaptureImpl::stop()
 
   shutdown_ = true;
 
-  // pending_cancellations_ must be incremented here, once per transfer we
-  // actually ask libusb to cancel -- eventLoopMain()'s wait loop below
-  // (via event_thread_.join()) uses this count to know when every
-  // in-flight transfer has reached a terminal state. Before this fix, this
-  // loop never touched pending_cancellations_ at all (only
-  // handleCompletedTransfer()'s shutdown branch did), so the count could
-  // still be 0 immediately after issuing kNumTransfers cancel requests --
-  // eventLoopMain() would then see "!shutdown_ || pending_cancellations_ >
-  // 0" as false and exit immediately, letting the code below free every
-  // transfer/buffer and (for an owned USB session) close the handle while
-  // some of those just-cancelled transfers were still actually in flight
-  // with the driver. A late completion for one of them then wrote into
-  // already-freed memory -- a real, reliably reproducible use-after-free
-  // (confirmed via a minimal AudioCapture start()-then-immediate-stop()
-  // repro, both from the plain C++ AudioCapture.cpp example and via
-  // pyfreenect2, crashing every time). Only count transfers libusb
-  // actually accepted for cancellation (return value LIBUSB_SUCCESS) --
-  // one that's already completed/never left the submit queue won't get a
-  // callback at all, and waiting on it would hang instead of crash.
+  // The result does not matter: a transfer that cannot be cancelled any more
+  // is on its way back, and eventLoopMain() waits for every one of them.
   for (auto *transfer : transfers_)
-  {
-    if (libusb_cancel_transfer(transfer) == LIBUSB_SUCCESS)
-      pending_cancellations_++;
-  }
+    (void)libusb_cancel_transfer(transfer);
 
   if (event_thread_.joinable())
     event_thread_.join();
@@ -414,10 +404,20 @@ void AudioCaptureImpl::stop()
            packets_ok_.load(), bytes_received_.load(), packets_empty_.load(), packets_failed_.load(),
            first_failure_status_.load() - 1);
 
+  const bool all_returned = transfers_in_flight_ == 0;
+  if (!all_returned)
+    LOG_ERROR("{} audio transfers did not return, leaking them", transfers_in_flight_.load());
   for (size_t i = 0; i < transfers_.size(); i++)
   {
-    libusb_free_transfer(transfers_[i]);
-    delete[] transfer_buffers_[i];
+    if (all_returned)
+    {
+      libusb_free_transfer(transfers_[i]);
+      delete[] transfer_buffers_[i];
+    }
+    else
+    {
+      transfers_[i]->user_data = nullptr; // may still call back
+    }
   }
   transfers_.clear();
   transfer_buffers_.clear();
@@ -447,42 +447,33 @@ void AudioCaptureImpl::eventLoopMain()
   // feedback_clean_kinect_shutdown memory: that itself risked wedging
   // UsbDk's redirector session until a full reboot). Never remove this
   // timeout in favor of a blocking wait.
-  while (!shutdown_ || pending_cancellations_.load() > 0)
+  using clock = std::chrono::steady_clock;
+  clock::time_point give_up = (clock::time_point::max)();
+  while ((!shutdown_ || transfers_in_flight_.load() > 0) && clock::now() < give_up)
   {
     struct timeval tv;
     tv.tv_sec = 0;
     tv.tv_usec = kEventLoopTimeoutMs * 1000;
     libusb_handle_events_timeout(ctx_, &tv);
 
-    if (shutdown_ && pending_cancellations_.load() <= 0)
-      break;
+    if (shutdown_ && give_up == (clock::time_point::max)())
+      give_up = clock::now() + kStopTimeout;
   }
 }
 
 void LIBUSB_CALL AudioCaptureImpl::transferCallback(struct libusb_transfer *transfer)
 {
-  static_cast<AudioCaptureImpl *>(transfer->user_data)->handleCompletedTransfer(transfer);
+  if (transfer->user_data != nullptr)
+    static_cast<AudioCaptureImpl *>(transfer->user_data)->handleCompletedTransfer(transfer);
 }
 
 void AudioCaptureImpl::handleCompletedTransfer(struct libusb_transfer *transfer)
 {
-  // Once shutdown_ is set, any status this callback arrives with --
-  // LIBUSB_TRANSFER_CANCELLED because stop()'s cancel request landed in
-  // time, LIBUSB_TRANSFER_COMPLETED because the transfer happened to
-  // finish right around the same time instead, or any other terminal
-  // status -- means this transfer is now done and will not fire again.
-  // That's exactly what stop()'s pending_cancellations_ wait is tracking,
-  // so count it here unconditionally. Do not resubmit (we're shutting
-  // down) and do not call libusb_cancel_transfer() again here: there is
-  // nothing still in flight to cancel from inside a transfer's own
-  // terminal callback, and doing so previously left pending_cancellations_
-  // incremented with no matching decrement ever coming (this callback
-  // fires exactly once per submitted transfer), which would have hung
-  // eventLoopMain()'s wait forever once the use-after-free above was fixed
-  // on its own.
+  // Once shutdown_ is set, whatever status the transfer arrives with, it is
+  // done: it is not submitted again and will not call back again.
   if (shutdown_)
   {
-    pending_cancellations_--;
+    transfers_in_flight_--;
     return;
   }
 
@@ -508,7 +499,10 @@ void AudioCaptureImpl::handleCompletedTransfer(struct libusb_transfer *transfer)
 
   int r = libusb_submit_transfer(transfer);
   if (r != LIBUSB_SUCCESS)
+  {
+    transfers_in_flight_--;
     LOG_WARNING("failed to resubmit audio isochronous transfer: {}", libusb_error_name(r));
+  }
 }
 
 void AudioCaptureImpl::deliverSamples(const unsigned char *data, int length)

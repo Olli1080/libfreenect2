@@ -80,7 +80,7 @@ private:
 
   std::thread event_thread_;
   std::atomic<bool> shutdown_;
-  std::atomic<int> pending_cancellations_;
+  std::atomic<int> transfers_in_flight_; // submitted and not yet returned for good
 
   AudioFrameListener *listener_;
   std::vector<float> partial_frame_;
