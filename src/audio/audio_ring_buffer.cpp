@@ -28,6 +28,7 @@
 
 #include <libfreenect2/audio_ring_buffer.hpp>
 
+#include <algorithm>
 #include <deque>
 #include <mutex>
 
@@ -41,12 +42,13 @@ public:
 
   uint64_t retention_us_;
   mutable std::mutex mutex_;
-  std::deque<AudioFrame> frames_;
+  std::deque<AudioFrame> frames_; // by time stamp, oldest first
 
-  void trim(uint64_t now_us)
+  /** Drops what is too old compared with the newest frame. */
+  void trim()
   {
     while (!frames_.empty() &&
-           now_us - frames_.front().timestamp_us > retention_us_)
+           frames_.back().timestamp_us - frames_.front().timestamp_us > retention_us_)
       frames_.pop_front();
   }
 };
@@ -61,8 +63,11 @@ AudioRingBuffer::~AudioRingBuffer() = default;
 void AudioRingBuffer::push(const AudioFrame &frame)
 {
   std::lock_guard<std::mutex> lock(impl_->mutex_);
-  impl_->frames_.push_back(frame);
-  impl_->trim(frame.timestamp_us);
+  // Usually the end, but a frame may be stamped earlier than one already there
+  const auto later = std::upper_bound(impl_->frames_.begin(), impl_->frames_.end(), frame.timestamp_us,
+                                      [](uint64_t time, const AudioFrame &held) { return time < held.timestamp_us; });
+  impl_->frames_.insert(later, frame);
+  impl_->trim();
 }
 
 std::vector<AudioFrame> AudioRingBuffer::query(uint64_t center_us, uint64_t window_us) const

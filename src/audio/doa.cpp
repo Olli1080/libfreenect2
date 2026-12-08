@@ -133,7 +133,8 @@ public:
 
   void addSamples(const AudioFrame &frame)
   {
-    if (frame.channels != kChannels || frame.frame_count == 0)
+    if (frame.channels != kChannels || frame.frame_count == 0 || frame.sample_rate <= 0 ||
+        frame.samples.size() / kChannels < frame.frame_count)
       return;
 
     std::lock_guard<std::mutex> lock(mutex_);
@@ -208,6 +209,7 @@ private:
     float weighted_tau_sum = 0.0f;
     float weight_sum = 0.0f;
     float weighted_sharpness_sum = 0.0f;
+    float sharpness_weight_sum = 0.0f;
 
     for (size_t p = 0; p < kPairs.size(); p++)
     {
@@ -278,6 +280,7 @@ private:
       weighted_tau_sum += weight * (tau * kSpeedOfSoundMps * d);
       weight_sum += weight * (d * d);
       weighted_sharpness_sum += weight * sharpness;
+      sharpness_weight_sum += weight;
     }
 
     // Raw fit of tau_pair = d_pair * s / c (see sign note above) -- s is
@@ -295,7 +298,7 @@ private:
     // spatially coherent source should have all 6 pairs agreeing closely;
     // noise tends to give inconsistent per-pair estimates even if any one
     // pair's peak looks locally sharp.
-    float avg_sharpness = weight_sum > 1e-12f ? weighted_sharpness_sum / weight_sum : 0.0f;
+    float avg_sharpness = sharpness_weight_sum > 1e-12f ? weighted_sharpness_sum / sharpness_weight_sum : 0.0f;
     const float kSharpnessScale = 4.0f;
     float sharpness_confidence = clamp((avg_sharpness - 1.0f) / kSharpnessScale, 0.0f, 1.0f);
 
