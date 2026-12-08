@@ -102,6 +102,11 @@ const int kPacketsPerTransfer = 8;
 const int kNumTransfers = 8;
 const unsigned int kEventLoopTimeoutMs = 100; // matches core libfreenect2's own usb::EventLoop.
 const std::chrono::seconds kStopTimeout(3);    // transfers time out after 1 s
+
+// A Kinect leaves the bus for a moment when it is closed, so looking for one
+// takes a few attempts, as in core's openDevice()
+const int kDeviceAttempts = 10;
+const std::chrono::milliseconds kDeviceRetryDelay(100);
 } // namespace
 
 uint64_t nowMicroseconds()
@@ -130,20 +135,11 @@ AudioCaptureImpl::AudioCaptureImpl() :
   packets_empty_(0),
   bytes_received_(0),
   first_failure_status_(0),
-  deviceFound_(false),
   channels_(kChannels),
   sample_rate_(kSampleRate)
 {
   if (libusb_init(&ctx_) != LIBUSB_SUCCESS)
-  {
     ctx_ = nullptr;
-    return;
-  }
-
-  libusb_device *device = nullptr;
-  deviceFound_ = findDevice(&device);
-  if (device != nullptr)
-    libusb_unref_device(device);
 }
 
 AudioCaptureImpl::AudioCaptureImpl(Freenect2Device *device) :
@@ -158,13 +154,11 @@ AudioCaptureImpl::AudioCaptureImpl(Freenect2Device *device) :
   packets_empty_(0),
   bytes_received_(0),
   first_failure_status_(0),
-  deviceFound_(false),
   channels_(kChannels),
   sample_rate_(kSampleRate)
 {
   ctx_ = static_cast<libusb_context *>(device->getUsbContext());
   handle_ = static_cast<libusb_device_handle *>(device->getUsbDeviceHandle());
-  deviceFound_ = (ctx_ != nullptr && handle_ != nullptr);
 }
 
 AudioCaptureImpl::~AudioCaptureImpl()
@@ -206,14 +200,31 @@ bool AudioCaptureImpl::findDevice(libusb_device **out_device) const
 
 bool AudioCaptureImpl::isAvailable() const
 {
-  return deviceFound_;
+  if (!owns_usb_session_)
+    return ctx_ != nullptr && handle_ != nullptr;
+  if (ctx_ == nullptr)
+    return false;
+
+  for (int attempt = 0; attempt < kDeviceAttempts; attempt++)
+  {
+    if (attempt > 0)
+      std::this_thread::sleep_for(kDeviceRetryDelay);
+
+    libusb_device *device = nullptr;
+    if (findDevice(&device))
+    {
+      libusb_unref_device(device);
+      return true;
+    }
+  }
+  return false;
 }
 
 bool AudioCaptureImpl::start(AudioFrameListener *listener)
 {
-  if (!deviceFound_)
+  if (ctx_ == nullptr || (!owns_usb_session_ && handle_ == nullptr))
   {
-    LOG_ERROR("Kinect v2 mic array not found");
+    LOG_ERROR("no USB session for audio capture");
     return false;
   }
 
@@ -232,13 +243,11 @@ bool AudioCaptureImpl::start(AudioFrameListener *listener)
     // against the Kinect SDK's own driver binding on this interface.
     (void)libusb_set_option(ctx_, LIBUSB_OPTION_USE_USBDK);
 
-    // A Kinect leaves the bus for a moment when it is closed, so one that was
-    // just stopped needs a few attempts, as in core's openDevice()
     int r = LIBUSB_ERROR_NO_DEVICE;
-    for (int attempt = 0; attempt < 10 && r != LIBUSB_SUCCESS; attempt++)
+    for (int attempt = 0; attempt < kDeviceAttempts && r != LIBUSB_SUCCESS; attempt++)
     {
       if (attempt > 0)
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(kDeviceRetryDelay);
 
       libusb_device *device = nullptr;
       if (!findDevice(&device))

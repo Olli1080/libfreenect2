@@ -88,7 +88,7 @@ void bindAudio(py::module_ &m)
     .def(py::init<Freenect2Device *>(), py::arg("device"), py::keep_alive<1, 2>(),
          "Shares an already-open Freenect2Device's USB session. `device` "
          "must outlive this AudioCapture.")
-    .def("is_available", &AudioCapture::isAvailable)
+    .def("is_available", &AudioCapture::isAvailable, py::call_guard<py::gil_scoped_release>())
     .def("start", &audioStart, py::arg("listener"), py::keep_alive<1, 2>())
     .def("stop", &audioStop);
 

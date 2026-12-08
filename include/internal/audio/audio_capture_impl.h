@@ -94,7 +94,6 @@ private:
   std::atomic<unsigned long> bytes_received_;
   std::atomic<int> first_failure_status_;
 
-  bool deviceFound_;
   int channels_;
   int sample_rate_;
 };

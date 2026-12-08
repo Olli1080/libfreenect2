@@ -118,7 +118,9 @@ public:
 
   ~AudioCapture() noexcept;
 
-  /** Whether a Kinect v2 mic array capture endpoint was found. */
+  /** Whether there is a mic array to capture from. On a session of its own
+   * this looks for one now, for up to a second: a Kinect that has just been
+   * closed takes a moment to come back. */
   bool isAvailable() const;
 
   /** Starts capture, delivering AudioFrames to listener from the capture
