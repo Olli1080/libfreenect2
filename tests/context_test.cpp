@@ -7,13 +7,18 @@
 
 #include <libfreenect2/context_impl.h>
 #include <libfreenect2/device_impl.h>
+#include <libfreenect2/device_reset_coordination.h>
 #include <libfreenect2/packet_pipeline.h>
 #include <libfreenect2/usb/device_bus.h>
 
 #include "fake_usb.h"
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <memory>
+#include <thread>
 
 namespace
 {
@@ -34,10 +39,13 @@ struct Bus
 	int searches = 0;
 	int resets = 0;
 	usb::ResetResult reset_result = usb::ResetResult::Ok;
+	bool reorder_on_reset = false; ///< the devices are listed the other way round afterwards
+	bool vanish_on_reset = false;  ///< the device cannot be identified any more afterwards
 
 	bool grant_reset = true;
 	int claims = 0;
 	int completions = 0;
+	int releases = 0;
 
 	std::shared_ptr<Kinect> plug(uint8_t address, const std::string& serial)
 	{
@@ -65,6 +73,10 @@ public:
 		++bus_.resets;
 		if (bus_.reset_result != usb::ResetResult::Ok)
 			error = "reset";
+		if (bus_.reorder_on_reset)
+			std::reverse(bus_.kinects.begin(), bus_.kinects.end());
+		if (bus_.vanish_on_reset)
+			kinect_.serial.clear();
 		return bus_.reset_result;
 	}
 	std::unique_ptr<usb::DeviceTransport> makeTransport() override
@@ -123,13 +135,22 @@ private:
 std::unique_ptr<Freenect2Impl> make_context(Bus& bus)
 {
 	return std::make_unique<Freenect2Impl>(std::make_unique<FakeDeviceBus>(bus),
-	                                       ResetCoordination{[&bus] { ++bus.claims; return bus.grant_reset; },
-	                                                         [&bus] { ++bus.completions; }});
+	                                       ResetCoordination{[&bus](const std::string&) { ++bus.claims; return bus.grant_reset; },
+	                                                         [&bus](const std::string&) { ++bus.completions; },
+	                                                         [&bus](const std::string&) { ++bus.releases; }});
 }
 
 std::unique_ptr<const PacketPipeline> pipeline()
 {
 	return std::make_unique<DumpPacketPipeline>();
+}
+
+/** With the coordination the library uses, which is shared by everything in the process. */
+std::unique_ptr<Freenect2Impl> make_context_as_in_the_library(Bus& bus)
+{
+	return std::make_unique<Freenect2Impl>(std::make_unique<FakeDeviceBus>(bus),
+	                                       ResetCoordination{claimDeviceResetResponsibility, deviceResetComplete,
+	                                                         releaseDevice});
 }
 
 void set_no_reset(bool set)
@@ -190,7 +211,7 @@ void test_open_resets_and_sets_up()
 	if (device == nullptr)
 		return;
 	CHECK(device->getSerialNumber() == "B");
-	CHECK(bus.claims == 1 && bus.resets == 1 && bus.completions == 1);
+	CHECK(bus.claims == 1 && bus.resets == 1 && bus.completions == 1 && bus.releases == 0);
 	CHECK(contains(kinect->wire.log, "setConfiguration"));
 	CHECK(contains(kinect->wire.log, "allocate, iso packet 33792"));
 
@@ -269,6 +290,7 @@ void test_reset_fails()
 
 	CHECK(context->openDevice(0, pipeline()) == nullptr);
 	CHECK(bus.completions == 1); // whoever waits for the claim is released anyway
+	CHECK(bus.releases == 1);
 	CHECK(kinect->wire.log.empty());
 }
 
@@ -282,6 +304,28 @@ void test_reset_reconnects()
 	CHECK(context->openDevice(0, pipeline()) != nullptr);
 	CHECK(bus.searches == 2);                      // searched again
 	CHECK(bus.resets == 1 && bus.completions == 1); // and not reset a second time
+	CHECK(bus.claims == 1 && bus.releases == 0);
+}
+
+void test_reconnect_changes_the_list()
+{
+	Bus bus;
+	bus.plug(1, "A");
+	bus.plug(2, "B");
+	bus.reset_result = usb::ResetResult::Reconnected;
+	bus.reorder_on_reset = true;
+	auto context = make_context(bus);
+
+	Freenect2Device* device = context->openDevice(0, pipeline());
+	CHECK(device != nullptr && device->getSerialNumber() == "A");
+
+	Bus gone;
+	gone.plug(1, "A");
+	gone.reset_result = usb::ResetResult::Reconnected;
+	gone.vanish_on_reset = true;
+	auto other = make_context(gone);
+	CHECK(other->openDevice(0, pipeline()) == nullptr);
+	CHECK(gone.releases == 1);
 }
 
 void test_no_reset_variable()
@@ -293,7 +337,8 @@ void test_no_reset_variable()
 	set_no_reset(true);
 	CHECK(context->openDevice(0, pipeline()) != nullptr);
 	set_no_reset(false);
-	CHECK(bus.claims == 0 && bus.resets == 0);
+	// in use all the same, so that nothing else resets it
+	CHECK(bus.claims == 1 && bus.resets == 0 && bus.completions == 1 && bus.releases == 0);
 }
 
 void test_setup_fails()
@@ -305,6 +350,7 @@ void test_setup_fails()
 
 	CHECK(context->openDevice(0, pipeline()) == nullptr);
 	CHECK(contains(kinect->wire.log, "close"));
+	CHECK(bus.releases == 1);
 
 	kinect->wire.failing.clear();
 	CHECK(context->openDevice(0, pipeline()) != nullptr); // not remembered as open
@@ -327,6 +373,7 @@ void test_clean_up()
 	context.reset();
 	CHECK(contains(second->wire.log, "close"));
 	CHECK(first->wire.log.empty()); // not closed twice
+	CHECK(bus.releases == 2);
 }
 
 void test_no_pipeline()
@@ -339,6 +386,66 @@ void test_no_pipeline()
 	CHECK(context->openDevice("A", std::unique_ptr<const PacketPipeline>()) == nullptr);
 	CHECK(bus.resets == 0);
 	CHECK(kinect->wire.log.empty()); // the device was left alone
+}
+
+void test_every_device_is_reset()
+{
+	Bus bus;
+	bus.plug(1, "first");
+	bus.plug(2, "second");
+	auto context = make_context_as_in_the_library(bus);
+
+	CHECK(context->openDevice(0, pipeline()) != nullptr);
+	CHECK(context->openDevice(1, pipeline()) != nullptr);
+	CHECK(bus.resets == 2);
+}
+
+void test_reopening_resets_again()
+{
+	Bus bus;
+	bus.plug(1, "again");
+	auto context = make_context_as_in_the_library(bus);
+
+	Freenect2Device* device = context->openDevice(0, pipeline());
+	CHECK(device != nullptr && device->close());
+	device = context->openDevice(0, pipeline()); // closed, not deleted
+	CHECK(device != nullptr);
+	CHECK(bus.resets == 2);
+
+	delete device;
+	CHECK(context->openDevice(0, pipeline()) != nullptr);
+	CHECK(bus.resets == 3);
+}
+
+void test_used_by_audio_too()
+{
+	// What freenect2_audio does for a session of its own
+	Bus bus;
+	bus.plug(1, "shared");
+	auto context = make_context_as_in_the_library(bus);
+	CHECK(claimDeviceResetResponsibility("shared"));
+
+	std::atomic<bool> opened{false};
+	Freenect2Device* device = nullptr;
+	std::thread opener([&] {
+		device = context->openDevice(0, pipeline());
+		opened = true;
+	});
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	CHECK(!opened); // waits until the reset is over
+	deviceResetComplete("shared");
+	opener.join();
+	CHECK(device != nullptr);
+	CHECK(bus.resets == 0);
+
+	releaseDevice("shared");
+	CHECK(!claimDeviceResetResponsibility("shared")); // the video device still uses it
+	releaseDevice("shared");
+
+	context.reset();
+	CHECK(claimDeviceResetResponsibility("shared")); // nobody does any more
+	deviceResetComplete("shared");
+	releaseDevice("shared");
 }
 
 } // namespace
@@ -359,10 +466,14 @@ int main(int argc, char** argv)
 		{"reset claimed elsewhere", test_reset_claimed_elsewhere},
 		{"reset fails", test_reset_fails},
 		{"reset reconnects", test_reset_reconnects},
+		{"reconnect changes the list", test_reconnect_changes_the_list},
 		{"no reset variable", test_no_reset_variable},
 		{"setup fails", test_setup_fails},
 		{"clean up", test_clean_up},
 		{"no pipeline", test_no_pipeline},
+		{"every device is reset", test_every_device_is_reset},
+		{"reopening resets again", test_reopening_resets_again},
+		{"used by audio too", test_used_by_audio_too},
 	};
 
 	for (const auto& test : tests)

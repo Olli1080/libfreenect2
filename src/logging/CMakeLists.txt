@@ -6,10 +6,9 @@
 #    STATIC and carries no export decoration, so a Frame compiled there would
 #    never reach freenect2.dll's export table, breaking external consumers
 #    like Protonect that construct Frame objects directly)
-#  - Device reset coordination (process-wide state: which of core freenect2
-#    or freenect2_audio performs the Kinect's one-time device-wide USB
-#    reset, since only one of them should -- see
-#    device_reset_coordination.h)
+#  - Device reset coordination (process-wide state: which Kinects are in use,
+#    so that neither core freenect2 nor freenect2_audio resets one the other
+#    is using -- see device_reset_coordination.h)
 #
 # Always a real SHARED library, regardless of BUILD_SHARED_LIBS: a static
 # library would give every consuming DLL its own private copy of the logger,

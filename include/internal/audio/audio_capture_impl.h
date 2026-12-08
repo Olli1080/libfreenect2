@@ -74,6 +74,7 @@ private:
   bool owns_usb_session_;
   libusb_context *ctx_;
   libusb_device_handle *handle_;
+  std::shared_ptr<const void> use_; // while capturing on a session of its own, see device_reset_coordination.h
   std::vector<struct libusb_transfer *> transfers_;
   std::vector<unsigned char *> transfer_buffers_;
 

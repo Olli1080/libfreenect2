@@ -198,7 +198,8 @@ std::unique_ptr<const PacketPipeline> createDefaultPacketPipeline()
 
 Freenect2::Freenect2(void *usb_context) :
     impl_(std::make_unique<Freenect2Impl>(std::make_unique<usb::LibusbBus>(usb_context),
-                                          ResetCoordination{claimDeviceResetResponsibility, deviceResetComplete}))
+                                          ResetCoordination{claimDeviceResetResponsibility, deviceResetComplete,
+                                                            releaseDevice}))
 {
 }
 

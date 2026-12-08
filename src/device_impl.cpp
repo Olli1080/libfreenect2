@@ -583,6 +583,7 @@ bool Freenect2DeviceImpl::close()
   LOG_INFO("closing usb device...");
 
   transport_->close();
+  held_while_open_.reset();
 
   state_ = Closed;
   LOG_INFO("closed");

@@ -42,11 +42,12 @@ namespace libfreenect2
 
 class Freenect2DeviceImpl;
 
-/** Who resets the device: claim() and complete() of device_reset_coordination.h, replaceable for tests. */
+/** Who resets a device: the functions of device_reset_coordination.h, replaceable for tests. */
 struct ResetCoordination
 {
-  std::function<bool()> claim;
-  std::function<void()> complete;
+  std::function<bool(const std::string &serial)> claim;
+  std::function<void(const std::string &serial)> complete;
+  std::function<void(const std::string &serial)> release;
 };
 
 class Freenect2Impl
@@ -63,7 +64,7 @@ public:
 
   std::string getDeviceSerialNumber(int idx);
 
-  Freenect2Device *openDevice(int idx, std::unique_ptr<const PacketPipeline> pipeline, bool attempting_reset = true);
+  Freenect2Device *openDevice(int idx, std::unique_ptr<const PacketPipeline> pipeline);
   Freenect2Device *openDevice(const std::string &serial, std::unique_ptr<const PacketPipeline> pipeline);
 
 private:
@@ -72,6 +73,12 @@ private:
     std::shared_ptr<usb::BusDevice> device;
     std::string serial;
   };
+
+  /** Marks a device as used by this context; the end of its lifetime releases it. */
+  using Use = std::shared_ptr<const void>;
+
+  /** `use` is set when the device has been claimed and reset already. */
+  Freenect2Device *openDevice(int idx, std::unique_ptr<const PacketPipeline> pipeline, Use use);
 
   void enumerateDevices();
   Freenect2DeviceImpl *findOpenDevice(const usb::BusAddress &address) const;

@@ -166,7 +166,12 @@ Freenect2Device *Freenect2Impl::openDevice(const std::string &serial, std::uniqu
   return nullptr;
 }
 
-Freenect2Device *Freenect2Impl::openDevice(int idx, std::unique_ptr<const PacketPipeline> pipeline, bool attempting_reset)
+Freenect2Device *Freenect2Impl::openDevice(int idx, std::unique_ptr<const PacketPipeline> pipeline)
+{
+  return openDevice(idx, std::move(pipeline), Use());
+}
+
+Freenect2Device *Freenect2Impl::openDevice(int idx, std::unique_ptr<const PacketPipeline> pipeline, Use use)
 {
   if (!pipeline)
   {
@@ -209,59 +214,65 @@ Freenect2Device *Freenect2Impl::openDevice(int idx, std::unique_ptr<const Packet
     return nullptr;
   }
 
-  // LIBFREENECT2_NO_RESET=1 leaves the USB reset out, for transports that cannot carry it (USB/IP: the reset is only
-  // emulated on the client side and the Kinect then no longer answers commands)
-  if (attempting_reset && std::getenv("LIBFREENECT2_NO_RESET") != nullptr)
+  if (!use)
   {
-    LOG_INFO("LIBFREENECT2_NO_RESET is set, not resetting the device");
-    attempting_reset = false;
-  }
-
-  if (attempting_reset)
-  {
-    // A reset is a real USB port-level reset, affecting the whole composite
-    // device -- if freenect2_audio has already opened and claimed the mic
-    // array's interfaces in this process, resetting again here would break
-    // that session (see device_reset_coordination.h for the full story). The
-    // claim ensures only one of core/audio actually performs the reset per
-    // process; if audio got there first, we skip our own reset and proceed
-    // straight to opening, since the device has already been reset for us.
-    usb::ResetResult result = usb::ResetResult::Ok;
-    if (reset_coordination_.claim())
+    // A reset is a real USB port-level reset, affecting the whole composite device. If freenect2_audio is using this
+    // Kinect, resetting it would break that session (see device_reset_coordination.h).
+    const bool reset_is_ours = reset_coordination_.claim(found.serial);
+    use = Use(new std::string(found.serial), [release = reset_coordination_.release](const std::string *serial)
     {
-      result = connection->reset(error);
-      reset_coordination_.complete();
-    }
+      release(*serial);
+      delete serial;
+    });
 
-    if (result == usb::ResetResult::Reconnected)
+    if (reset_is_ours)
     {
-      // be a good citizen
-      connection.reset();
+      usb::ResetResult result = usb::ResetResult::Ok;
+      // LIBFREENECT2_NO_RESET=1 leaves the USB reset out, for transports that cannot carry it (USB/IP: the reset is
+      // only emulated on the client side and the Kinect then no longer answers commands)
+      if (std::getenv("LIBFREENECT2_NO_RESET") != nullptr)
+        LOG_INFO("LIBFREENECT2_NO_RESET is set, not resetting the device");
+      else
+        result = connection->reset(error);
+      reset_coordination_.complete(found.serial);
 
-      // HACK: wait for the planets to align... (When the reset fails it may
-      // take a short while for the device to show up on the bus again. In the
-      // absence of hotplug support, we just wait a little. If this code path
-      // is followed there will already be a delay opening the device fully so
-      // adding a little more is tolerable.)
-      std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+      if (result == usb::ResetResult::Reconnected)
+      {
+        // be a good citizen
+        connection.reset();
 
-      // reenumerate devices
-      LOG_INFO("re-enumerating devices after reset");
-      clearDeviceEnumeration();
-      enumerateDevices();
+        // HACK: wait for the planets to align... (When the reset fails it may
+        // take a short while for the device to show up on the bus again. In the
+        // absence of hotplug support, we just wait a little. If this code path
+        // is followed there will already be a delay opening the device fully so
+        // adding a little more is tolerable.)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
 
-      // re-open without reset
-      return openDevice(idx, std::move(pipeline), false);
-    }
-    else if (result != usb::ResetResult::Ok)
-    {
-      LOG_ERROR("failed to reset Kinect v2: {}", describe(address, error));
-      return nullptr;
+        // reenumerate devices
+        LOG_INFO("re-enumerating devices after reset");
+        clearDeviceEnumeration();
+        enumerateDevices();
+
+        // re-open without reset, wherever it is in the list now
+        for (int i = 0; i < static_cast<int>(enumerated_devices_.size()); ++i)
+        {
+          if (enumerated_devices_[i].serial == found.serial)
+            return openDevice(i, std::move(pipeline), std::move(use));
+        }
+        LOG_ERROR("Kinect v2 {} did not come back after the reset", found.serial);
+        return nullptr;
+      }
+      else if (result != usb::ResetResult::Ok)
+      {
+        LOG_ERROR("failed to reset Kinect v2: {}", describe(address, error));
+        return nullptr;
+      }
     }
   }
 
   Freenect2DeviceImpl *device = new Freenect2DeviceImpl(connection->makeTransport(), std::move(pipeline), found.serial,
                                                         [this](Freenect2DeviceImpl *closed) { removeDevice(closed); });
+  device->holdWhileOpen(std::move(use));
   devices_.push_back(device);
 
   if (!device->open())

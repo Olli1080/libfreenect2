@@ -46,16 +46,14 @@
  * session, after the same one-time reset, and neither depends on an OS
  * audio driver that reset can knock out from under it.
  *
- * The one-time reset must still happen exactly once, whichever of core
- * (video) or this backend (audio) opens the physical device first --
- * a second, redundant reset would break whichever session is already
- * active, the same failure mode as the WASAPI case above. Order does NOT
- * matter: this backend coordinates with core via
- * device_reset_coordination.h (same-process only -- a std::mutex/
- * condition_variable in the shared freenect2_logging library both link),
- * so whichever of the two calls libusb_reset_device() first "wins" and the
- * other skips its own reset. See that header for what this does and does
- * not cover.
+ * Neither core (video) nor this backend (audio) may reset a Kinect the
+ * other one is using -- that would break the session that is already active,
+ * the same failure mode as the WASAPI case above. Order does NOT matter:
+ * this backend coordinates with core via device_reset_coordination.h
+ * (same-process only -- a std::mutex/condition_variable in the shared
+ * freenect2_logging library both link), so whoever opens a Kinect that
+ * nobody uses resets it and the other one does not. See that header for
+ * what this does and does not cover.
  */
 
 #include <internal/audio/audio_capture_impl.h>
@@ -65,7 +63,9 @@
 #include <libfreenect2/libfreenect2.hpp>
 
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 
 #if defined(_WIN32)
 #include <winsock.h> /* struct timeval -- deliberately NOT windows.h/winsock2.h, see below */
@@ -222,6 +222,8 @@ bool AudioCaptureImpl::start(AudioFrameListener *listener)
     return false;
   }
 
+  std::shared_ptr<const void> use; // releases the device again if starting fails
+
   if (owns_usb_session_)
   {
     // Same option core libfreenect2 sets for the video device
@@ -245,22 +247,39 @@ bool AudioCaptureImpl::start(AudioFrameListener *listener)
       return false;
     }
 
-    // Whichever of core libfreenect2 (video) or this backend opens the
-    // device first in this process is responsible for the one-time
-    // device-wide USB reset -- see device_reset_coordination.h. If core
-    // already did it (or is doing it right now), this returns false
-    // immediately after the reset finishes, and we deliberately do NOT
-    // reset again ourselves.
-    if (claimDeviceResetResponsibility())
+    // The device-wide USB reset, unless core libfreenect2 is using this
+    // Kinect -- see device_reset_coordination.h. Without the serial number
+    // there is no telling, so better not reset: capture works without it.
+    libusb_device_descriptor descriptor;
+    unsigned char text[256];
+    int length = libusb_get_device_descriptor(libusb_get_device(handle_), &descriptor);
+    if (length == LIBUSB_SUCCESS)
+      length = libusb_get_string_descriptor_ascii(handle_, descriptor.iSerialNumber, text, sizeof(text));
+    if (length <= 0)
     {
-      r = libusb_reset_device(handle_);
-      deviceResetComplete();
-      if (r != LIBUSB_SUCCESS)
+      LOG_WARNING("cannot read the serial number, not resetting the Kinect v2");
+    }
+    else
+    {
+      const std::string serial(reinterpret_cast<char *>(text), static_cast<size_t>(length));
+      const bool reset_is_ours = claimDeviceResetResponsibility(serial);
+      use = std::shared_ptr<const std::string>(new std::string(serial), [](const std::string *held)
       {
-        LOG_ERROR("failed to reset Kinect v2 for audio capture: {}", libusb_error_name(r));
-        libusb_close(handle_);
-        handle_ = nullptr;
-        return false;
+        releaseDevice(*held);
+        delete held;
+      });
+
+      if (reset_is_ours)
+      {
+        r = std::getenv("LIBFREENECT2_NO_RESET") != nullptr ? LIBUSB_SUCCESS : libusb_reset_device(handle_);
+        deviceResetComplete(serial);
+        if (r != LIBUSB_SUCCESS)
+        {
+          LOG_ERROR("failed to reset Kinect v2 for audio capture: {}", libusb_error_name(r));
+          libusb_close(handle_);
+          handle_ = nullptr;
+          return false;
+        }
       }
     }
   }
@@ -323,6 +342,7 @@ bool AudioCaptureImpl::start(AudioFrameListener *listener)
     return false;
   }
 
+  use_ = std::move(use);
   listener_ = listener;
   channels_ = kChannels;
   sample_rate_ = kSampleRate;
@@ -409,6 +429,7 @@ void AudioCaptureImpl::stop()
   {
     libusb_close(handle_);
     handle_ = nullptr;
+    use_.reset();
   }
   // else: handle_/ctx_ belong to the Freenect2Device we borrowed them from
   // -- only release the interfaces we claimed, never close/exit someone

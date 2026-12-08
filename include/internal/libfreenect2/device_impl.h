@@ -61,6 +61,7 @@ private:
   bool has_usb_interfaces_;
 
   DestroyedCallback on_destroyed_;
+  std::shared_ptr<const void> held_while_open_; // declared before transport_: released after it is closed
   std::unique_ptr<usb::DeviceTransport> transport_; // declared before pipeline_: the pipeline is destroyed first
   int command_seq_;
 
@@ -90,6 +91,9 @@ public:
   ~Freenect2DeviceImpl() override;
 
   bool isAt(const usb::BusAddress &address) const;
+
+  /** Keep `object` until the device is closed. */
+  void holdWhileOpen(std::shared_ptr<const void> object) { held_while_open_ = std::move(object); }
 
   std::string getSerialNumber() override;
   std::string getFirmwareVersion() override;

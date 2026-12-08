@@ -17,6 +17,7 @@ freenect2_add_test_executable(context_test)
 target_sources(context_test PRIVATE
   ${PROJECT_SOURCE_DIR}/src/context_impl.cpp
   ${PROJECT_SOURCE_DIR}/src/device_impl.cpp)
+target_link_libraries(context_test PRIVATE freenect2_logging) # reset coordination
 foreach(name device_test context_test)
   add_test(NAME ${name} COMMAND ${name})
   set_tests_properties(${name} PROPERTIES TIMEOUT 60)

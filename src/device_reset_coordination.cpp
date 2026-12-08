@@ -27,6 +27,7 @@
 #include <internal/libfreenect2/device_reset_coordination.h>
 
 #include <condition_variable>
+#include <map>
 #include <mutex>
 
 namespace libfreenect2
@@ -34,36 +35,46 @@ namespace libfreenect2
 
 namespace
 {
-enum class ResetState
+struct DeviceUse
 {
-  NotStarted,
-  InProgress,
-  Done
+  int users = 0;
+  bool resetting = false;
 };
 
-std::mutex g_reset_mutex;
-std::condition_variable g_reset_cv;
-ResetState g_reset_state = ResetState::NotStarted;
+std::mutex g_mutex;
+std::condition_variable g_reset_done;
+std::map<std::string, DeviceUse> g_devices; // by serial number, only those in use
 } // namespace
 
-bool claimDeviceResetResponsibility()
+bool claimDeviceResetResponsibility(const std::string &serial)
 {
-  std::unique_lock<std::mutex> lock(g_reset_mutex);
-  if (g_reset_state == ResetState::NotStarted)
+  std::unique_lock<std::mutex> lock(g_mutex);
+  DeviceUse &use = g_devices[serial]; // stays put as long as this caller counts as a user
+  if (use.users++ == 0)
   {
-    g_reset_state = ResetState::InProgress;
+    use.resetting = true;
     return true;
   }
 
-  g_reset_cv.wait(lock, [] { return g_reset_state == ResetState::Done; });
+  g_reset_done.wait(lock, [&use] { return !use.resetting; });
   return false;
 }
 
-void deviceResetComplete()
+void deviceResetComplete(const std::string &serial)
 {
-  std::unique_lock<std::mutex> lock(g_reset_mutex);
-  g_reset_state = ResetState::Done;
-  g_reset_cv.notify_all();
+  std::lock_guard<std::mutex> lock(g_mutex);
+  const auto it = g_devices.find(serial);
+  if (it != g_devices.end())
+    it->second.resetting = false;
+  g_reset_done.notify_all();
+}
+
+void releaseDevice(const std::string &serial)
+{
+  std::lock_guard<std::mutex> lock(g_mutex);
+  const auto it = g_devices.find(serial);
+  if (it != g_devices.end() && --it->second.users == 0)
+    g_devices.erase(it);
 }
 
 } /* namespace libfreenect2 */
