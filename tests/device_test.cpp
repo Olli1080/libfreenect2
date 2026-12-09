@@ -252,6 +252,7 @@ void test_color_settings()
 	Wire wire;
 	auto device = make_device(wire);
 	CHECK(device->open());
+	CHECK(device->start());
 	wire.take();
 
 	device->setColorManualExposure(10.0f, 2.0f);
@@ -266,6 +267,39 @@ void test_color_settings()
 
 	wire.short_responses = true;
 	CHECK(device->getColorSetting(COLOR_SETTING_GET_ANALOG_GAIN) == 0u);
+}
+
+// A Kinect whose color camera is not running leaves the command unanswered and takes none after it
+void check_color_settings_held_back(Freenect2DeviceImpl& device, Wire& wire, const char* when)
+{
+	wire.take();
+	CHECK(!device.setColorSetting(COLOR_SETTING_SET_DIGITAL_GAIN, 1.0f));
+	CHECK(!device.setColorSetting(COLOR_SETTING_SET_ACS, 0u));
+	CHECK(!device.setColorAutoExposure(0.0f));
+	CHECK(!device.setColorSemiAutoExposure(10.0f));
+	CHECK(!device.setColorManualExposure(10.0f, 2.0f));
+	CHECK(!device.tryGetColorSetting(COLOR_SETTING_GET_ANALOG_GAIN));
+	CHECK(!device.tryGetColorSettingFloat(COLOR_SETTING_GET_ANALOG_GAIN));
+	CHECK(device.getColorSetting(COLOR_SETTING_GET_ANALOG_GAIN) == 0u);
+	CHECK(device.getColorSettingFloat(COLOR_SETTING_GET_ANALOG_GAIN) == 0.0f);
+	check_log(wire.take(), {}, when);
+}
+
+void test_settings_need_streaming()
+{
+	Wire wire;
+	auto device = make_device(wire);
+	CHECK(device->open());
+	check_color_settings_held_back(*device, wire, "color settings before start");
+	CHECK(device->setLedStatus(LedSettings{})); // the LED does not depend on the color camera
+
+	CHECK(device->startStreams(false, true)); // depth alone is enough
+	CHECK(device->setColorSetting(COLOR_SETTING_SET_ACS, 0u));
+	CHECK(device->tryGetColorSetting(COLOR_SETTING_GET_ANALOG_GAIN) == device_setting_value);
+
+	CHECK(device->stop());
+	check_color_settings_held_back(*device, wire, "color settings after stop");
+	CHECK(device->setLedStatus(LedSettings{}));
 }
 
 void test_settings_after_close()
@@ -294,6 +328,7 @@ void test_setting_errors()
 	Wire wire;
 	auto device = make_device(wire);
 	CHECK(device->open());
+	CHECK(device->start());
 
 	CHECK(device->setColorSetting(COLOR_SETTING_SET_ACS, 0u));
 	CHECK(device->setColorSetting(COLOR_SETTING_SET_DIGITAL_GAIN, 1.0f));
@@ -339,6 +374,7 @@ void test_plain_numbers()
 	Wire wire;
 	auto impl = make_device(wire);
 	CHECK(impl->open());
+	CHECK(impl->start());
 	wire.take();
 	Freenect2Device& device = *impl; // as applications see it
 
@@ -381,6 +417,7 @@ int main()
 		{"own color parameters", test_own_color_parameters},
 		{"replacement backend gets calibration", test_replacement_backend_gets_calibration},
 		{"color settings", test_color_settings},
+		{"settings need streaming", test_settings_need_streaming},
 		{"setting errors", test_setting_errors},
 		{"plain numbers", test_plain_numbers},
 		{"settings after close", test_settings_after_close},

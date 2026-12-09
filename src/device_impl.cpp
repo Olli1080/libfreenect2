@@ -234,11 +234,19 @@ bool Freenect2DeviceImpl::sendSetting(const CommandBase &command, CommandChannel
     LOG_WARNING("the device is closed, ignoring a setting");
     return false;
   }
+  // The color camera runs only while the device streams, depth alone included. At other times it leaves a command
+  // unanswered, and then the device takes no further command until it is opened anew, so start() fails.
+  const bool color = command.maxResponseLength() == sizeof(ColorSettingResponse);
+  if (color && state_ != Streaming)
+  {
+    LOG_WARNING("the device is not streaming, ignoring a color setting");
+    return false;
+  }
   if (!transport_->commands().execute(command, result))
     return false;
 
   // The camera answers a color setting with two status words, both 0 if it took the command
-  if (command.maxResponseLength() == sizeof(ColorSettingResponse) && result.size() >= sizeof(ColorSettingResponse))
+  if (color && result.size() >= sizeof(ColorSettingResponse))
   {
     const ColorSettingResponse *reply = reinterpret_cast<const ColorSettingResponse *>(result.data());
     const uint32_t list_status = reply->CommandListStatus, status = reply->Status; // packed, cannot be referenced

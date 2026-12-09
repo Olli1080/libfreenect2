@@ -232,9 +232,11 @@ public:
   virtual bool setColorManualExposure(float integration_time_ms, float analog_gain) = 0;
 
   /** Set an individual setting value of the RGB camera.
+   * The color camera can only be told while the device streams: after start() and before stop(), with or without the
+   * color stream. This holds for the exposure functions above and for reading settings, too.
    * Settings stay in the camera after close(), also across the USB reset of opening it again.
-   * @return false if the device is closed, the command could not be exchanged with it, or the camera rejected it. The
-   *         camera does not reject everything that makes no sense, such as a value of the wrong type.
+   * @return false if the device is not streaming, the command could not be exchanged with it, or the camera rejected
+   *         it. The camera does not reject everything that makes no sense, such as a value of the wrong type.
    */
   virtual bool setColorSetting(ColorSettingCommandType cmd, uint32_t value) = 0;
   virtual bool setColorSetting(ColorSettingCommandType cmd, float value) = 0;
@@ -249,7 +251,7 @@ public:
   bool setColorSetting(ColorSettingCommandType cmd, double value) { return setColorSetting(cmd, static_cast<float>(value)); }
 
   /** Read an individual setting value of the RGB camera.
-   * @return no value if the device is closed, does not answer, or rejects the command.
+   * @return no value if the device is not streaming, does not answer, or rejects the command.
    */
   virtual std::optional<uint32_t> tryGetColorSetting(ColorSettingCommandType cmd) = 0;
   virtual std::optional<float> tryGetColorSettingFloat(ColorSettingCommandType cmd) = 0;
