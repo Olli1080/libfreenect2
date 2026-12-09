@@ -50,21 +50,3 @@ target_link_libraries(freenect2_support
   PUBLIC
   PRIVATE freenect2_logging
 )
-
-# --- Resource Embedding ---
-# Only core's calibration .yml files — OpenCL kernels and OpenGL shaders are
-# embedded by their own backends instead (src/opencl, src/opengl), so a given
-# backend DLL doesn't end up embedding another backend's unrelated resource
-# source text. Since freenect2_support is STATIC, every consumer (core and
-# every backend) gets its own copy of loadResource()/this table — harmless
-# duplication of a few small read-only YAML placeholders.
-generate_resources_target(RESOURCES_INC_FILE core
-  src/data/kinect2_lr_real.yml
-  src/data/kinect2_lr_imag.yml
-  src/data/kinect2_bg_real.yml
-  src/data/kinect2_bg_imag.yml
-  src/data/kinect2_depth_reg_real.yml
-  src/data/kinect2_depth_reg_imag.yml
-)
-target_sources(freenect2_support PRIVATE ${RESOURCES_INC_FILE})
-target_compile_definitions(freenect2_support PRIVATE RESOURCES_INC RESOURCES_INC_PATH="resources_core.inc.h")
