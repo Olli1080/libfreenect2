@@ -9,6 +9,8 @@ endfunction()
 
 freenect2_add_test_executable(pipeline_swap_test)
 add_test(NAME pipeline_swap_test COMMAND pipeline_swap_test)
+freenect2_add_test_executable(command_transaction_test)
+add_test(NAME command_transaction_test COMMAND command_transaction_test)
 
 # The library does not export the device control and search, these tests compile them themselves
 freenect2_add_test_executable(device_test)

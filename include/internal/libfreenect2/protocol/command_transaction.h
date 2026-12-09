@@ -27,6 +27,8 @@
 #ifndef COMMAND_TRANSACTION_H_
 #define COMMAND_TRANSACTION_H_
 
+#include <cstdint>
+#include <cstring>
 #include <vector>
 #include <libusb.h>
 #include <libfreenect2/protocol/command.h>
@@ -47,6 +49,33 @@ public:
   ~CommandTransaction() noexcept override;
 
   bool execute(const CommandBase& command, Result& result) override;
+
+  /** What the 16 byte "response complete" packet says. */
+  struct ResponseComplete
+  {
+    bool valid = false;        ///< it has the right length and magic
+    bool sequence_ok = false;  ///< it answers the command with this sequence number
+    uint32_t status = 0;       ///< 0 if the device accepted the command
+  };
+
+  /** Reads a response complete packet: magic, sequence number, status, reserved. */
+  static ResponseComplete parseResponseComplete(const Result& packet, uint32_t sequence)
+  {
+    ResponseComplete parsed;
+    if (packet.size() != ResponseCompleteLength)
+      return parsed;
+
+    uint32_t words[4];
+    std::memcpy(words, packet.data(), sizeof(words));
+    if (words[0] != ResponseCompleteMagic)
+      return parsed;
+
+    parsed.valid = true;
+    parsed.sequence_ok = words[1] == sequence;
+    parsed.status = words[2];
+    return parsed;
+  }
+
 private:
   libusb_device_handle *handle_;
   int inbound_endpoint_, outbound_endpoint_, timeout_;
@@ -56,7 +85,6 @@ private:
 
   bool receive(Result& result, uint32_t min_length);
 
-  bool isResponseCompleteResult(Result& result, uint32_t sequence);
 };
 
 } /* namespace protocol */

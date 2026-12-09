@@ -29,6 +29,7 @@
 #include <libfreenect2/protocol/command_transaction.h>
 #include <libfreenect2/logging.h>
 
+#include <cstring>
 #include <string>
 
 namespace libfreenect2
@@ -64,9 +65,9 @@ bool CommandTransaction::execute(const CommandBase& command, Result& result)
   {
     if (!receive(result, command.minResponseLength()))
       return false;
-    if (isResponseCompleteResult(result, command.sequence()))
+    if (parseResponseComplete(result, command.sequence()).valid)
     {
-            LOG_ERROR("received premature response complete!");
+      LOG_ERROR("received premature response complete!");
       return false;
     }
   }
@@ -74,10 +75,24 @@ bool CommandTransaction::execute(const CommandBase& command, Result& result)
   // receive response complete
   if (!receive(response_complete_result_, ResponseCompleteLength))
     return false;
-  if (!isResponseCompleteResult(response_complete_result_, command.sequence()))
+  const ResponseComplete complete = parseResponseComplete(response_complete_result_, command.sequence());
+  if (!complete.valid)
   {
-        LOG_ERROR("missing response complete!");
+    LOG_ERROR("missing response complete!");
     return false;
+  }
+  if (!complete.sequence_ok)
+  {
+    uint32_t words[4] = {};
+    std::memcpy(words, response_complete_result_.data(), sizeof(words));
+    LOG_ERROR("response complete with wrong sequence number! expected: {} got: {}", command.sequence(), words[1]);
+  }
+  if (complete.status != 0)
+  {
+    uint32_t id = 0;
+    if (command.size() >= 4 * sizeof(uint32_t))
+      std::memcpy(&id, command.data() + 3 * sizeof(uint32_t), sizeof(id));
+    LOG_WARNING("command {:#x} completed with status {:#x}", id, complete.status);
   }
 
   return true;
@@ -124,26 +139,6 @@ bool CommandTransaction::receive(CommandTransaction::Result& result, uint32_t mi
 
   return true;
 }
-
-bool CommandTransaction::isResponseCompleteResult(CommandTransaction::Result& result, uint32_t sequence)
-{
-  if(result.size() == ResponseCompleteLength)
-  {
-    uint32_t *data = reinterpret_cast<uint32_t *>(result.data());
-
-    if(data[0] == ResponseCompleteMagic)
-    {
-      if(data[1] != sequence)
-      {
-                LOG_ERROR("response complete with wrong sequence number! expected: {} got: {}", sequence, data[1]);
-      }
-      return true;
-    }
-  }
-
-  return false;
-}
-
 
 } /* namespace protocol */
 } /* namespace libfreenect2 */
