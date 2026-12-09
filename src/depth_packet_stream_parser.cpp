@@ -134,6 +134,12 @@ void DepthPacketStreamParser::onDataReceived(unsigned char* buffer, size_t in_le
               if (processed_packets_ == 0)
                 processed_packets_ = current_sequence_;
               int diff = current_sequence_ - processed_packets_;
+              if (diff < 0)
+              {
+                // The device numbers the packets from the start again after stop() and start(): nothing was lost
+                processed_packets_ = current_sequence_;
+                return;
+              }
               const int interval = 30;
               if ((current_sequence_ % interval == 0 && diff != 0) || diff >= interval)
               {

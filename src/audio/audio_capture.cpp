@@ -364,6 +364,12 @@ bool AudioCaptureImpl::start(AudioFrameListener *listener)
   partial_frame_.clear();
   shutdown_ = false;
   transfers_in_flight_ = 0;
+  // The numbers logged by stop() belong to this capture, not to all earlier ones
+  packets_ok_ = 0;
+  packets_failed_ = 0;
+  packets_empty_ = 0;
+  bytes_received_ = 0;
+  first_failure_status_ = 0;
 
   int buf_len = kMaxPacketSize * kPacketsPerTransfer;
   transfers_.reserve(kNumTransfers);

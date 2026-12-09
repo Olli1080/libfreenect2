@@ -6,10 +6,13 @@
 
 #include <libfreenect2/depth_packet_processor.h>
 #include <libfreenect2/depth_packet_stream_parser.h>
+#include <libfreenect2/logger.h>
 
 #include "check.h"
 
 #include <algorithm>
+#include <string>
+#include <string_view>
 #include <vector>
 
 using namespace libfreenect2;
@@ -84,10 +87,54 @@ void run_with_damaged_subsequence(uint32_t damaged)
 	CHECK(!processor.damaged_data_processed);
 }
 
+/** All ten subpackets of one packet. It is processed when the first subpacket of the next one arrives. */
+void feed_packet(DepthPacketStreamParser& parser, uint32_t sequence)
+{
+	for (uint32_t sub = 0; sub < 10; ++sub)
+		feed(parser, sequence, sub);
+}
+
+/** What the library says about lost packets while the parser sees these sequence numbers, then one more to finish. */
+std::vector<std::string> lost_packet_messages(const std::vector<uint32_t>& sequences)
+{
+	std::vector<std::string> messages;
+	setLogLevel(LogLevel::Info);
+	setLogSink([&messages](LogLevel, std::string_view message) {
+		if (message.find("lost") != std::string_view::npos)
+			messages.emplace_back(message);
+	});
+
+	GuardedProcessor processor;
+	DepthPacketStreamParser parser;
+	parser.setPacketProcessor(&processor);
+	for (uint32_t sequence : sequences)
+		feed_packet(parser, sequence);
+	feed(parser, sequences.back() + 1, 0); // finishes the last packet
+
+	setLogSink(nullptr);
+	CHECK(processor.processed.size() == sequences.size());
+	return messages;
+}
+
+void test_lost_packets()
+{
+	// Nothing missing
+	CHECK(lost_packet_messages({10, 11, 12, 13}).empty());
+
+	// A real gap is reported
+	const auto gap = lost_packet_messages({10, 11, 100, 101});
+	CHECK(gap.size() == 1);
+
+	// After stop() and start() the device counts from the start again: that is not a loss
+	CHECK(lost_packet_messages({100, 101, 102, 3, 4, 5}).empty());
+	CHECK(lost_packet_messages({226, 227, 30, 31}).empty()); // also on a multiple of the check interval
+}
+
 } // namespace
 
 int main()
 {
+	test_lost_packets();
 	run_with_damaged_subsequence(10); // one past the end: starts exactly where the buffer stops
 	run_with_damaged_subsequence(11);
 	run_with_damaged_subsequence(32);    // no longer a bit of the 32 bit mask

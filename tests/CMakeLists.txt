@@ -30,7 +30,7 @@ freenect2_add_test_executable(transfer_pool_test)
 target_sources(transfer_pool_test PRIVATE ${PROJECT_SOURCE_DIR}/src/transfer_pool.cpp)
 freenect2_add_test_executable(depth_parser_test)
 target_sources(depth_parser_test PRIVATE ${PROJECT_SOURCE_DIR}/src/depth_packet_stream_parser.cpp)
-target_link_libraries(depth_parser_test PRIVATE freenect2_support) # allocators and processor base classes
+target_link_libraries(depth_parser_test PRIVATE freenect2_support freenect2_logging) # allocators and processor base classes, log sink
 freenect2_add_test_executable(frame_listener_test)
 foreach(name transfer_pool_test depth_parser_test frame_listener_test)
   add_test(NAME ${name} COMMAND ${name})
