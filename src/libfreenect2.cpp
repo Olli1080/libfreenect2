@@ -96,6 +96,7 @@ public:
   bool startStreams(bool rgb, bool depth) override;
   bool stop() override;
   bool close() override;
+  bool reboot() override { return false; } // there is no Kinect to restart
   void *getUsbContext() override { return nullptr; } // no real USB device backs a replay device
   void *getUsbDeviceHandle() override { return nullptr; }
 

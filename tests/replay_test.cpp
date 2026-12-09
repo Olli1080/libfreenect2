@@ -135,6 +135,7 @@ void test_stop_without_start()
 	Freenect2Replay context;
 	Freenect2Device* device = context.openDevice({}, new DumpPacketPipeline());
 	CHECK(!device->stop());
+	CHECK(!device->reboot()); // there is no Kinect behind it
 	CHECK(device->close());
 }
 

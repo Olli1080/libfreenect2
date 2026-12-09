@@ -178,6 +178,38 @@ void test_close()
 	CHECK(wire.take().empty());
 }
 
+void test_reboot()
+{
+	Wire wire;
+	auto device = make_device(wire);
+	CHECK(device->open());
+	CHECK(device->start());
+	wire.take();
+
+	CHECK(device->reboot()); // waits for the Kinect to come back
+	const Log log = wire.take();
+	CHECK(contains(log, sent<StopCommand>())); // a streaming device is stopped first
+	CHECK(log.size() >= 5);
+	if (log.size() >= 5)
+		check_log(Log(log.end() - 5, log.end()),
+		          {sent<ShutdownCommand>(), "releaseInterfaces", "rgb deallocate", "ir deallocate", "close"},
+		          "end of reboot");
+	CHECK(device->getUsbDeviceHandle() == nullptr);
+
+	CHECK(!device->reboot()); // nothing left to tell
+	CHECK(!device->start());
+	CHECK(wire.take().empty());
+
+	// the Kinect cannot be told: reported, and the device is closed all the same
+	Wire broken;
+	auto other = make_device(broken);
+	CHECK(other->open());
+	broken.failing = sent<ShutdownCommand>();
+	CHECK(!other->reboot());
+	CHECK(broken.log.back() == "close");
+	CHECK(other->getUsbDeviceHandle() == nullptr);
+}
+
 std::vector<float> x_table(DumpPacketPipeline& pipeline)
 {
 	size_t length = 0;
@@ -360,6 +392,13 @@ void test_setting_errors()
 	CHECK(!device->setColorManualExposure(10.0f, 2.0f));
 	CHECK(!device->tryGetColorSetting(COLOR_SETTING_GET_ANALOG_GAIN));
 	CHECK(device->setLedStatus(LedSettings{})); // has no status to look at
+	CHECK(!device->setColorSetting(COLOR_SETTING_SET_FRAME_RATE, 7.5f));
+
+	wire.color_status = 0xffa; // as a Kinect answers a new frame rate, which it applies on the next open
+	CHECK(device->setColorSetting(COLOR_SETTING_SET_FRAME_RATE, 15.0f));
+	CHECK(device->setColorSetting(COLOR_SETTING_SET_FRAME_RATE, 30)); // as a plain number
+	CHECK(!device->setColorSetting(COLOR_SETTING_SET_DIGITAL_GAIN, 1.0f)); // only the frame rate is answered so
+	CHECK(!device->tryGetColorSetting(COLOR_SETTING_GET_FRAME_RATE));
 
 	wire.color_status = 0;
 	CHECK(device->close());
@@ -413,6 +452,7 @@ int main()
 		{"stop", test_stop},
 		{"color stream", test_color_stream},
 		{"close", test_close},
+		{"reboot", test_reboot},
 		{"own camera parameters", test_own_camera_parameters},
 		{"own color parameters", test_own_color_parameters},
 		{"replacement backend gets calibration", test_replacement_backend_gets_calibration},

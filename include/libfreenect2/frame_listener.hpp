@@ -74,9 +74,9 @@ class FREENECT2_LOGGING_EXPORT Frame
   unsigned char* data;    ///< Data of the frame (aligned). @see See Frame::Type for pixel format.
   uint32_t timestamp;     ///< Unit: 0.125 millisecond. Usually incrementing by 266 (30Hz) or 533 (15Hz).
   uint32_t sequence;      ///< Increasing frame sequence number
-  float exposure;         ///< From 0.5 (very bright) to ~60.0 (fully covered)
-  float gain;             ///< From 1.0 (bright) to 1.5 (covered)
-  float gamma;            ///< From 1.0 (bright) to 6.4 (covered)
+  float exposure;         ///< Color frames: shutter time in ms, at most the duration of a frame
+  float gain;             ///< Color frames: digital gain, from 1.0 to 1.5
+  float gamma;            ///< Color frames: analog gain, from 1.0 to 6.4. Not a gamma value, despite the name
   uint32_t status;        ///< zero if ok; non-zero for errors.
   Format format;          ///< Byte format. Informative only, doesn't indicate errors.
 

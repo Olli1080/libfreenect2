@@ -108,6 +108,12 @@ bool deviceClose(Freenect2Device &self)
   return self.close();
 }
 
+bool deviceReboot(Freenect2Device &self)
+{
+  py::gil_scoped_release release;
+  return self.reboot();
+}
+
 } // namespace
 
 void bindCore(py::module_ &m)
@@ -213,7 +219,10 @@ void bindCore(py::module_ &m)
     .def("start", &deviceStart, "Start both RGB and depth streams. Returns False on failure.")
     .def("start_streams", &deviceStartStreams, py::arg("rgb") = true, py::arg("depth") = true)
     .def("stop", &deviceStop)
-    .def("close", &deviceClose);
+    .def("close", &deviceClose)
+    .def("reboot", &deviceReboot,
+         "Restart the Kinect itself and close the device. Takes about 5 s; call enumerate_devices() before opening"
+         "it again.");
 
   py::class_<Freenect2>(m, "Freenect2")
     .def(py::init<>())

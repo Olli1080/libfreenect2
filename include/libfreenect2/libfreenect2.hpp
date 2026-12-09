@@ -226,8 +226,11 @@ public:
   virtual bool setColorSemiAutoExposure(float pseudo_exposure_time_ms) = 0;
 
   /** Manually set true exposure time and analog gain of the RGB camera.
-   * @param integration_time_ms True shutter time in milliseconds, range (0.0, 66.0]
-   * @param analog_gain Analog gain, range [1.0, 4.0]
+   * The camera cuts values outside the ranges off without an error. What it uses is in Frame::exposure and
+   * Frame::gamma of the color frames.
+   * @param integration_time_ms True shutter time in milliseconds. At most the duration of a frame: about 33 ms while
+   *        the camera runs at 30 frames per second, 66 ms at 15. This keeps the rate the camera has at that moment.
+   * @param analog_gain Analog gain, range [1.0, 6.4], rounded down to the next step of 32/n with a whole number n
    */
   virtual bool setColorManualExposure(float integration_time_ms, float analog_gain) = 0;
 
@@ -235,6 +238,10 @@ public:
    * The color camera can only be told while the device streams: after start() and before stop(), with or without the
    * color stream. This holds for the exposure functions above and for reading settings, too.
    * Settings stay in the camera after close(), also across the USB reset of opening it again.
+   *
+   * COLOR_SETTING_SET_FRAME_RATE, 15 or 30, differs: the camera runs at the new rate only from the next open on,
+   * though COLOR_SETTING_GET_FRAME_RATE reports it at once. Without it, the automatic exposure goes down from 30 to 15
+   * frames per second in dim light. Once a rate has been written it no longer does, until reboot() or power off.
    * @return false if the device is not streaming, the command could not be exchanged with it, or the camera rejected
    *         it. The camera does not reject everything that makes no sense, such as a value of the wrong type.
    */
@@ -303,6 +310,16 @@ public:
    * @return true if ok, false if error.
    */
   virtual bool close() = 0;
+
+  /** Restart the Kinect itself, which puts the color camera's frame rate back to its behaviour after power on.
+   * The device is closed afterwards. To use the Kinect again, call Freenect2::enumerateDevices() and open it anew,
+   * best by its serial number. Blocks for about 5 seconds, until the Kinect is back.
+   *
+   * The Kinect leaves the USB bus for that time, so everything else using it loses it: stop audio capture first.
+   *
+   * @return false if the device was closed already, could not be told, or is a replay device.
+   */
+  virtual bool reboot() = 0;
 
   /** For use by companion libraries that need to share this device's
    * already-open USB session rather than opening their own (e.g.

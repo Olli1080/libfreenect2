@@ -84,8 +84,14 @@ private:
   FrameListener *ir_and_depth_listener_;
   std::vector<unsigned char> p0_tables_;
 
-  /** Send a command that changes or reads a setting, unless the device is closed. */
-  bool sendSetting(const protocol::CommandBase &command, protocol::CommandChannel::Result &result);
+  /** Send a command that changes or reads a setting, unless the device is closed.
+   * @param deferred_status Status a color setting gets that the camera takes but applies later, 0 if it has none. */
+  bool sendSetting(const protocol::CommandBase &command, protocol::CommandChannel::Result &result,
+                   uint32_t deferred_status = 0);
+
+  /** Close an open device, telling the Kinect to restart if asked to.
+   * @return false only if the restart could not be requested; the device is closed either way. */
+  bool closeDevice(bool restart);
 public:
   Freenect2DeviceImpl(std::unique_ptr<usb::DeviceTransport> transport, std::unique_ptr<const PacketPipeline> pipeline, const std::string &serial, DestroyedCallback on_destroyed = nullptr);
   ~Freenect2DeviceImpl() override;
@@ -130,6 +136,7 @@ public:
   bool startStreams(bool rgb, bool depth) override;
   bool stop() override;
   bool close() override;
+  bool reboot() override;
   void *getUsbContext() override;
   void *getUsbDeviceHandle() override;
 };

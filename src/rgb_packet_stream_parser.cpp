@@ -53,11 +53,11 @@ LIBFREENECT2_PACK(struct RgbPacketFooter {
   uint32_t unknown1; // seems 0 always
   uint32_t unknown2; // seems 0 always
   uint32_t timestamp;
-  float exposure; // ? ranges from 0.5 to about 60.0 with powerfull light at camera or totally covered
-  float gain; // ? ranges from 1.0 when camera is clear to 1.5 when camera is covered.
+  float exposure; // shutter time in ms, as COLOR_SETTING_GET_INTEGRATION_TIME reports it
+  float gain; // digital gain, as COLOR_SETTING_GET_DIGITAL_GAIN reports it
   uint32_t magic_footer; // is 'BBBB' equal 0x42424242
   uint32_t packet_size;
-  float gamma; // ranges from 1.0f to about 6.4 when camera is fully covered
+  float gamma; // analog gain despite the name, as COLOR_SETTING_GET_ANALOG_GAIN reports it
   uint32_t unknown4[3]; // seems to be 0 all the time.
 });
 

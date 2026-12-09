@@ -226,7 +226,8 @@ void Freenect2DeviceImpl::setIrAndDepthFrameListener(libfreenect2::FrameListener
     pipeline_->getDepthPacketProcessor()->setFrameListener(ir_frame_listener);
 }
 
-bool Freenect2DeviceImpl::sendSetting(const CommandBase &command, CommandChannel::Result &result)
+bool Freenect2DeviceImpl::sendSetting(const CommandBase &command, CommandChannel::Result &result,
+                                      uint32_t deferred_status)
 {
   // close() has released the libusb handle
   if (state_ == Closed)
@@ -250,7 +251,9 @@ bool Freenect2DeviceImpl::sendSetting(const CommandBase &command, CommandChannel
   {
     const ColorSettingResponse *reply = reinterpret_cast<const ColorSettingResponse *>(result.data());
     const uint32_t list_status = reply->CommandListStatus, status = reply->Status; // packed, cannot be referenced
-    if (list_status != 0 || status != 0)
+    if (deferred_status != 0 && status == deferred_status)
+      LOG_INFO("the camera applies this color setting when the device is opened next");
+    else if (list_status != 0 || status != 0)
     {
       LOG_WARNING("the camera rejected a color setting, status {:#x}/{:#x}", list_status, status);
       return false;
@@ -291,7 +294,9 @@ bool Freenect2DeviceImpl::setColorSetting(ColorSettingCommandType cmd, uint32_t 
 bool Freenect2DeviceImpl::setColorSetting(ColorSettingCommandType cmd, float value)
 {
   CommandChannel::Result result;
-  return sendSetting(ColorSettingCommand(cmd, value), result);
+  // A frame rate the camera has is answered with 0xffa instead of 0, one it does not have with 0xefa like other bad values
+  const uint32_t deferred_status = cmd == COLOR_SETTING_SET_FRAME_RATE ? 0xffa : 0;
+  return sendSetting(ColorSettingCommand(cmd, value), result, deferred_status);
 }
 
 std::optional<uint32_t> Freenect2DeviceImpl::tryGetColorSetting(ColorSettingCommandType cmd)
@@ -550,15 +555,6 @@ bool Freenect2DeviceImpl::close()
     return true;
   }
 
-  if(state_ == Streaming)
-    stop();
-
-  CommandChannel::Result result;
-  transport_->commands().execute(SetModeEnabledWith0x00640064Command(nextCommandSeq()), result);
-  transport_->commands().execute(SetModeDisabledCommand(nextCommandSeq()), result);
-  /* This command actually reboots the device and makes it disappear for 3 seconds.
-   * Protonect can restart instantly without it.
-   */
 #ifdef __APPLE__
   /* Kinect will disappear on Mac OS X regardless during close().
    * Painstaking effort could not determine the root cause.
@@ -566,9 +562,50 @@ bool Freenect2DeviceImpl::close()
    *
    * Shut down Kinect explicitly on Mac and wait a fixed time.
    */
-  transport_->commands().execute(ShutdownCommand(nextCommandSeq()), result);
-  std::this_thread::sleep_for(std::chrono::milliseconds(4*1000));
+  closeDevice(true);
+#else
+  closeDevice(false); // Protonect can restart instantly without restarting the Kinect
 #endif
+  return true;
+}
+
+bool Freenect2DeviceImpl::reboot()
+{
+  LOG_INFO("rebooting...");
+
+  if(state_ == Closed)
+  {
+    LOG_WARNING("the device is closed, cannot reboot it");
+    return false;
+  }
+
+  if(!closeDevice(true))
+    return false;
+
+  // As after every close, the Kinect is off the bus for a moment, and an enumeration right now would not find it
+  std::this_thread::sleep_for(std::chrono::seconds(1));
+  return true;
+}
+
+bool Freenect2DeviceImpl::closeDevice(bool restart)
+{
+  if(state_ == Streaming)
+    stop();
+
+  CommandChannel::Result result;
+  transport_->commands().execute(SetModeEnabledWith0x00640064Command(nextCommandSeq()), result);
+  transport_->commands().execute(SetModeDisabledCommand(nextCommandSeq()), result);
+
+  bool restarting = true;
+  if(restart)
+  {
+    // This command actually reboots the device and makes it disappear for 3 seconds
+    restarting = transport_->commands().execute(ShutdownCommand(nextCommandSeq()), result);
+    if(restarting)
+      std::this_thread::sleep_for(std::chrono::seconds(4));
+    else
+      LOG_ERROR("failed to tell the Kinect to restart");
+  }
 
   if(pipeline_->getRgbPacketProcessor() != nullptr)
     pipeline_->getRgbPacketProcessor()->setFrameListener(nullptr);
@@ -595,7 +632,7 @@ bool Freenect2DeviceImpl::close()
 
   state_ = Closed;
   LOG_INFO("closed");
-  return true;
+  return restarting;
 }
 
 void *Freenect2DeviceImpl::getUsbContext()
