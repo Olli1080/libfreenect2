@@ -37,7 +37,7 @@ namespace Freenect2Driver
   class Device : public oni::driver::DeviceBase
   {
   public:
-    virtual void start() = 0;
+    virtual bool start() = 0; ///< false if the Kinect could not be started
     virtual void stop() = 0;
   };
 

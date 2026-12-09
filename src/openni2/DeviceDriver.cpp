@@ -201,15 +201,20 @@ namespace Freenect2Driver
     void setConfigStrings(ConfigStrings& config) {
       this->config = config;
     }
-    void start() override
+    bool start() override
     {
       WriteMessage("Freenect2Driver::Device: start()");
       if (device_stop) {
-        device_used = true;
+        // Start the Kinect first: without frames the thread would wait for them forever
+        device_used = true; // close() still has to close the device if starting fails
+        if (!dev->start()) {
+          WriteMessage("Freenect2Driver::Device: the Kinect could not be started");
+          return false;
+        }
         device_stop = false;
         thread = new std::thread(&DeviceImpl::static_run, this);
-        dev->start();
       }
+      return true;
     }
     void stop() override
     { 

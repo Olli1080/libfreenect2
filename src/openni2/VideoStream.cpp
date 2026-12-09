@@ -148,7 +148,8 @@ bool VideoStream::buildFrame(libfreenect2::Frame* lf2Frame)
 
 OniStatus VideoStream::start()
 {
-  driver_dev->start();
+  if (!driver_dev->start())
+    return ONI_STATUS_ERROR;
   running = true;
   return ONI_STATUS_OK;
 }
