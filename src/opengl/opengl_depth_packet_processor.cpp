@@ -952,12 +952,15 @@ void OpenGLDepthPacketProcessor::loadXZTables(const float *xtable, const float *
 {
   LockedOpenGLContext ctx(impl_->context_mutex, impl_->opengl_context_ptr);
 
+  // Row r of these tables belongs to row r of the output image, the shaders work upside down: flip like the p0 tables
   impl_->x_table.allocate(512, 424);
   std::copy_n(xtable, TABLE_SIZE, (float *)impl_->x_table.data.get());
+  impl_->x_table.flipY();
   impl_->x_table.upload();
 
   impl_->z_table.allocate(512, 424);
   std::copy_n(ztable, TABLE_SIZE, (float *)impl_->z_table.data.get());
+  impl_->z_table.flipY();
   impl_->z_table.upload();
 }
 

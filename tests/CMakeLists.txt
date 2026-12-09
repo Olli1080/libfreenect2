@@ -68,14 +68,35 @@ if(LIBFREENECT2_WITH_OPENGL_SUPPORT)
   list(APPEND calibration_backends gl)
 endif()
 if(LIBFREENECT2_WITH_OPENCL_SUPPORT)
-  list(APPEND calibration_backends cl)
+  list(APPEND calibration_backends cl cl_kde)
 endif()
 if(LIBFREENECT2_WITH_CUDA_SUPPORT)
   list(APPEND calibration_backends cuda cuda_kde)
 endif()
+if(LIBFREENECT2_WITH_VULKAN_SUPPORT)
+  list(APPEND calibration_backends vk)
+endif()
 foreach(backend IN LISTS calibration_backends)
   add_test(NAME calibration_${backend} COMMAND calibration_test ${backend})
   set_tests_properties(calibration_${backend} PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)
+endforeach()
+
+# Is every pixel computed with the x/z table entry made for it? Synthetic data
+freenect2_add_test_executable(depth_orientation_test)
+target_link_libraries(depth_orientation_test PRIVATE freenect2_logging) # ir_camera_tables.h logs
+foreach(backend IN LISTS calibration_backends)
+  add_test(NAME depth_orientation_${backend} COMMAND depth_orientation_test ${backend})
+  set_tests_properties(depth_orientation_${backend} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+endforeach()
+
+# Do the other depth backends compute what the CPU computes? Needs a recorded sample, skipped without one:
+# set LIBFREENECT2_DEPTH_SAMPLE to its directory (see depth_equivalence_test.cpp for how to record one)
+freenect2_add_test_executable(depth_equivalence_test)
+foreach(backend IN LISTS calibration_backends)
+  if(NOT backend STREQUAL "cpu" AND NOT backend MATCHES "kde") # KDE unwraps the phase differently on purpose
+    add_test(NAME depth_equivalence_${backend} COMMAND depth_equivalence_test ${backend})
+    set_tests_properties(depth_equivalence_${backend} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+  endif()
 endforeach()
 
 # One process per case: a broken replay device crashes or hangs rather than fails

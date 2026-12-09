@@ -869,11 +869,10 @@ void CpuDepthPacketProcessor::loadXZTables(const float *xtable, const float *zta
 {
   std::lock_guard<std::mutex> lock(impl_->calibration_mutex);
 
-  impl_->x_table.create(424, 512);
-  std::copy(xtable, xtable + TABLE_SIZE, impl_->x_table.ptr(0,0));
-
-  impl_->z_table.create(424, 512);
-  std::copy(ztable, ztable + TABLE_SIZE, impl_->z_table.ptr(0,0));
+  // Row r of these tables belongs to row r of the output image. The computation runs upside down and writes its row y
+  // to row 423 - y, so they are flipped like the p0 tables
+  flipHorizontal(Mat<float>(424, 512, const_cast<float *>(xtable)), impl_->x_table);
+  flipHorizontal(Mat<float>(424, 512, const_cast<float *>(ztable)), impl_->z_table);
   impl_->has_xz_tables = true;
 }
 
