@@ -10,7 +10,7 @@ target_sources(freenect2_cuda
     #
     cuda_kde_depth_packet_processor.cu
     cuda_kde_depth_packet_processor.cpp
-  PUBLIC FILE_SET HEADERS
+  PRIVATE FILE_SET HEADERS # internal headers: not part of the exported interface, so nothing to install
   BASE_DIRS "${PROJECT_SOURCE_DIR}/include/"
   FILES
     "${PROJECT_SOURCE_DIR}/include/internal/cuda/cuda_depth_packet_processor.h"
